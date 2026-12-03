@@ -1046,7 +1046,7 @@ function parseLogisticsForDow(logisticsStr, dow){
 }
 
 /* ── Excel Export（Template 格式） ── */
-function exportExcel(mode='all', storeId=null, dateFrom=null, dateTo=null){
+function exportExcel(mode='all', storeId=null, dateFrom=null, dateTo=null, nyIds=null){
   const allOrders=getOrders();
   if(!allOrders.length) return alert('目前沒有訂單資料');
 
@@ -1055,13 +1055,15 @@ function exportExcel(mode='all', storeId=null, dateFrom=null, dateTo=null){
   if(mode==='today'){
     // 今天的訂單只匯出「待確認」的，已確認（已匯出過）的不再重複匯出
     filtered=allOrders.filter(o=>o.createdAt&&o.createdAt.slice(0,10)===todayStr&&o.status==='pending');
+  } else if(mode==='ny'&&nyIds){
+    filtered=allOrders.filter(o=>nyIds.has(o.id)); // 年貨：後台年貨分頁指定的單
   } else if(mode==='range'&&dateFrom&&dateTo){
     filtered=allOrders.filter(o=>o.createdAt&&o.createdAt.slice(0,10)>=dateFrom&&o.createdAt.slice(0,10)<=dateTo);
   } else {
     filtered=allOrders;
   }
   if(storeId) filtered=filtered.filter(o=>(o.customerId===storeId||o.customerAccount===storeId));
-  filtered=filtered.filter(o=>o.status!=='nyhold'); // 年貨待排程：到貨日還沒定，不匯出
+  if(mode!=='ny') filtered=filtered.filter(o=>o.status!=='nyhold'); // 年貨單只從年貨分頁匯出
   if(!filtered.length) return alert(mode==='today'
     ? (storeId?'此店家今天沒有待確認的訂單':'今天沒有待確認的訂單（已確認的訂單不會重複匯出）')
     : (storeId?'此店家在選定範圍內沒有訂單':'目前沒有訂單'));
@@ -1163,6 +1165,7 @@ function exportExcel(mode='all', storeId=null, dateFrom=null, dateTo=null){
 
   // 匯出後將本次匯出的「待確認」訂單自動改為「已確認」
   const exportedIds=new Set(orders.map(o=>o.id));
+  if(mode==='ny') return orders.length; // 年貨：由年貨分頁另外確認後才改已確認
   const allOrd=getOrders();
   let changed=false;
   allOrd.forEach(o=>{
@@ -2145,17 +2148,19 @@ function callFn(name,data){
 /* ════════════════════════════
    🧧 年貨（2026-12 新增）
    設定：cp_data/config.data.newYear；年貨單在 cp_orders，欄位 newYear(年度)、nyBatch(amb/frz/eve)、noReturn(簽名)
-   狀態 nyhold＝年貨待排程（送單程式不送）；「確定排程」後改 pending，送單程式照常送。
+   狀態 nyhold＝年貨待排程，送單程式不送；年貨分頁「📥 匯出 Excel」手動匯入 Ecount 後才改 confirmed。
 ════════════════════════════ */
 const NY_BATCHES=[
   {key:'amb',name:'常溫',icon:'📦'},
   {key:'frz',name:'冷凍',icon:'❄️'},
   {key:'eve',name:'冷藏＋堡體',icon:'🧧'}
 ];
+const NY_DEFAULT_EXCLUDE=['K40608','K40202']; // 華盛頓中學美食街、早安廚房興大店
 const NY_DEFAULT_NORETURN=['CR001','CR002','CN001','CN001D','CN002','CN002Y'];
 const NY_DEFAULT={active:false,year:'2027',title:'2027 年貨訂購',deadline:'2026-12-29',
   batches:{amb:{from:'2027-01-18',to:'2027-01-22'},frz:{from:'2027-01-25',to:'2027-01-29'},eve:{from:'2027-02-04',to:'2027-02-05'}},
-  note:'開工日到貨時間如有延遲請見諒',noReturn:NY_DEFAULT_NORETURN.slice(),prodBatch:{}};
+  note:'開工日到貨時間如有延遲請見諒',noReturn:NY_DEFAULT_NORETURN.slice(),excludeStores:NY_DEFAULT_EXCLUDE.slice(),prodBatch:{}};
+function nyExcludeList(){ const c=nyCfgOrDefault(); return Array.isArray(c.excludeStores)?c.excludeStores:NY_DEFAULT_EXCLUDE; }
 let _nySub='sum', _nySumBatch='all', _nySchBatch='amb', _nyLoaded=false, _nyProdDraft=null, _nyProdQ='';
 function nyCfg(){ return (_CACHE.config||{}).newYear||null; }
 function nyCfgOrDefault(){ return nyCfg()||JSON.parse(JSON.stringify(NY_DEFAULT)); }
@@ -2217,7 +2222,8 @@ function nySumHtml(){
   const rows=nyItemTotals(orders).map(r=>({...r,vendor:(prods.find(p=>p.code===r.code)||{}).vendor||''}))
     .sort((a,b)=>(a.vendor||'~').localeCompare(b.vendor||'~')||a.code.localeCompare(b.code));
   const ordered=new Set(all.map(nyStoreKey));
-  const notYet=getCustomers().filter(c=>!ordered.has(String(c.id))&&!ordered.has(String(c.account||'')));
+  const ex=nyExcludeList();
+  const notYet=getCustomers().filter(c=>!ordered.has(String(c.id))&&!ordered.has(String(c.account||''))&&!ex.includes(String(c.account||'').toUpperCase()));
   const chips=[['all','全部'],...NY_BATCHES.map(b=>[b.key,b.icon+b.name])].map(([k,l])=>`<span class="filter-chip${_nySumBatch===k?' active':''}" onclick="_nySumBatch='${k}';renderNewYearAdmin()">${l}</span>`).join('');
   const th='style="padding:6px 6px;border-bottom:2px solid var(--admin-border);text-align:left;font-size:0.75rem;color:var(--text2);white-space:nowrap;"';
   const td='style="padding:6px 6px;border-bottom:1px solid var(--admin-border);font-size:0.8rem;"';
@@ -2253,26 +2259,37 @@ function nySchHtml(){
   const k=_nySchBatch, dates=nyDates(k), groups=nyStoreGroups(k);
   const chips=NY_BATCHES.map(b=>`<span class="filter-chip${k===b.key?' active':''}" onclick="_nySchBatch='${b.key}';renderNewYearAdmin()">${b.icon}${b.name}（${nyStoreGroups(b.key).length}）</span>`).join('');
   if(!dates.length) return `<div style="margin-bottom:10px;">${chips}</div><div class="empty-state">這一批還沒設定日期，請到「⚙️ 設定」填寫</div>`;
-  const load={}; dates.forEach(d=>load[d]={stores:0,qty:0,drivers:{}});
-  groups.forEach(g=>{ const d=g.orders[0].deliveryDate; if(!load[d]) return; load[d].stores++; load[d].qty+=g.qty; const drv=nyDriver(g,d); load[d].drivers[drv]=(load[d].drivers[drv]||0)+1; });
-  const loadHtml=`<div style="display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;">${dates.map(d=>`<div style="flex:1;min-width:110px;background:var(--admin-card);border:1px solid var(--admin-border);border-radius:10px;padding:8px;font-size:0.75rem;line-height:1.6;">
-    <div style="font-weight:800;color:var(--teal);">${nyMD(d)}</div><div><b>${load[d].stores}</b> 店・${load[d].qty} 件</div>
+  // 每天的貨量：這批排在這天的年貨店＋同一天其他批年貨＋一般訂單（排到範圍外的日期也列出來）
+  const ld=[...new Set([...dates,...groups.map(g=>g.orders[0].deliveryDate).filter(Boolean)])].sort();
+  const load={}; ld.forEach(d=>load[d]={stores:0,qty:0,drivers:{},other:0,reg:0});
+  const yy=String(nyCfgOrDefault().year||'');
+  const otherNy={}, regS={};
+  getOrders().forEach(o=>{ const d=o.deliveryDate; if(!d||!load[d]||o.status==='rejected') return;
+    if(o.newYear&&String(o.newYear)===yy){ if(o.nyBatch!==k) (otherNy[d]=otherNy[d]||new Set()).add(nyStoreKey(o)); }
+    else (regS[d]=regS[d]||new Set()).add(nyStoreKey(o)); });
+  ld.forEach(d=>{ load[d].other=otherNy[d]?otherNy[d].size:0; load[d].reg=regS[d]?regS[d].size:0; });
+  groups.forEach(g=>{ const d=g.orders[0].deliveryDate; if(!d||!load[d]) return; load[d].stores++; load[d].qty+=g.qty; const drv=nyDriver(g,d); load[d].drivers[drv]=(load[d].drivers[drv]||0)+1; });
+  const loadHtml=`<div style="display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;">${ld.map(d=>`<div style="flex:1;min-width:110px;background:${dates.includes(d)?'var(--admin-card)':'#FFF8E1'};border:1px solid var(--admin-border);border-radius:10px;padding:8px;font-size:0.75rem;line-height:1.6;">
+    <div style="font-weight:800;color:var(--teal);">${nyMD(d)}${dates.includes(d)?'':' <span style="color:#c47f00;">範圍外</span>'}</div><div><b>${load[d].stores}</b> 店・${load[d].qty} 件</div>
+    ${load[d].other?`<div style="color:#c62828;">＋其他批年貨 ${load[d].other} 店</div>`:''}${load[d].reg?`<div style="color:#5b6bbf;">＋一般單 ${load[d].reg} 店</div>`:''}
     <div style="color:var(--text2);">${Object.entries(load[d].drivers).map(([n,c])=>escHtml(n)+' '+c).join('<br>')||'—'}</div></div>`).join('')}</div>`;
   const opt=sel=>`${sel?'':'<option value="">選擇日期</option>'}${dates.map(d=>`<option value="${d}" ${d===sel?'selected':''}>${nyMD(d)}</option>`).join('')}${sel&&!dates.includes(sel)?`<option value="${sel}" selected>${nyMD(sel)}（範圍外）</option>`:''}`;
   const holdN=groups.filter(g=>g.orders.some(o=>o.status==='nyhold')).length;
+  const holdDates=[...new Set(groups.filter(g=>g.orders.some(o=>o.status==='nyhold')).map(g=>g.orders[0].deliveryDate).filter(Boolean))].sort();
   const tdc='padding:7px 6px;border-bottom:1px solid var(--admin-border);';
   const rows=groups.map(g=>{
     const d=g.orders[0].deliveryDate||'';
-    const sent=g.orders.some(o=>o.erpSent);
+    const sent=g.orders.some(o=>o.erpSent||o.status==='confirmed');
     const hold=g.orders.some(o=>o.status==='nyhold');
+    const dateSet=g.orders.some(o=>o.nyDateSet);
     const c=nyCustOf(g.key);
     const days=[...new Set(((c&&c.orderDays)||[]).map(x=>'日一二三四五六'[(x>=5||x===0)?1:x+1]))];
     const sk=g.key.replace(/'/g,'');
     return `<tr>
       <td style="${tdc}font-size:0.8rem;"><b>${escHtml(g.name)}</b>${g.sign?` <span title="有不退貨簽名，點一下列印" style="cursor:pointer;" onclick="nyPrintSigns('${sk}')">✍️</span>`:''}<div style="font-size:0.7rem;color:var(--text3);">${g.items.size} 項・${g.qty} 件${days.length?'・平常到貨週'+days.join(''):''}</div></td>
-      <td style="${tdc}"><select ${sent?'disabled':''} onchange="nySetDate('${k}','${sk}',this.value)" style="padding:6px;border:1.5px solid var(--admin-border);border-radius:8px;font-size:0.82rem;">${opt(d)}</select></td>
+      <td style="${tdc}"><input type="date" value="${d}" ${sent?'disabled':''} onchange="nySetDate('${k}','${sk}',this.value)" style="padding:5px 6px;border:1.5px solid ${d&&!dates.includes(d)?'#F5A200':'var(--admin-border)'};border-radius:8px;font-size:0.82rem;background:#fff;">${d?`<div style="font-size:0.68rem;color:var(--text3);">${nyMD(d)}${dates.includes(d)?'':'・範圍外'}</div>`:''}</td>
       <td style="${tdc}font-size:0.78rem;">${escHtml(d?nyDriver(g,d):'—')}</td>
-      <td style="${tdc}font-size:0.74rem;white-space:nowrap;">${sent?'<span style="color:#2e7d32;font-weight:800;">已進ERP</span>':hold?'<span style="color:#c62828;font-weight:800;">待排程</span>':'<span style="color:#c47f00;font-weight:800;">已排定・待送ERP</span>'}</td>
+      <td style="${tdc}font-size:0.74rem;white-space:nowrap;">${sent?'<span style="color:#2e7d32;font-weight:800;">已進ERP</span>':!hold?'<span style="color:#c47f00;font-weight:800;">'+escHtml(STATUS_LABEL[g.orders[0].status]||g.orders[0].status)+'</span>':dateSet?'<span style="color:#00796b;font-weight:800;">已排日期</span>':'<span style="color:#c62828;font-weight:800;">待排程</span>'}</td>
     </tr>`;
   }).join('');
   const th='text-align:left;font-size:0.74rem;color:var(--text2);padding:6px;border-bottom:2px solid var(--admin-border);';
@@ -2283,17 +2300,21 @@ function nySchHtml(){
       <span style="font-size:0.78rem;">待排程的店全部設為</span>
       <select id="nyAllDate" style="padding:6px;border:1.5px solid var(--admin-border);border-radius:8px;font-size:0.82rem;">${opt('')}</select>
       <button class="export-btn" style="background:var(--teal);padding:6px 12px;" onclick="nySetAllDate('${k}')">套用</button>
-      <button class="export-btn" style="background:#2e7d32;padding:6px 12px;" onclick="nyConfirmBatch('${k}')">✅ 確定排程（${holdN} 店）→ 送ERP</button>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;padding:8px 10px;background:#f1f8f1;border-radius:10px;">
+      <span style="font-size:0.78rem;font-weight:700;">📥 匯出 ERP 銷貨單（還沒進 ERP 的 ${holdN} 店）</span>
+      <select id="nyExpDate" style="padding:6px;border:1.5px solid var(--admin-border);border-radius:8px;font-size:0.82rem;"><option value="">這批全部</option>${holdDates.map(d=>`<option value="${d}">只匯 ${nyMD(d)}</option>`).join('')}</select>
+      <button class="export-btn" style="background:#2e7d32;padding:6px 12px;" onclick="nyExportErp('${k}')">📥 匯出 Excel</button>
     </div>
     ${groups.length?`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;background:#fff;">
       <tr><th style="${th}">門市</th><th style="${th}">到貨日</th><th style="${th}">司機</th><th style="${th}">狀態</th></tr>
       ${rows}</table></div>`:'<div class="empty-state">這一批還沒有年貨單</div>'}
-    <div style="font-size:0.72rem;color:var(--text3);margin-top:10px;line-height:1.6;">・客戶送出時先帶這一批的第一天，請逐店調整。<br>・「確定排程」會把這一批「待排程」的年貨單改成「待確認」，送單程式下一次（每天自動或按「📤 送進ERP」）就會送進 Ecount，銷貨單日期＝到貨日。<br>・已進 ERP 的店不能再改日期，要改請先在 Ecount 修改。</div>`;
+    <div style="font-size:0.72rem;color:var(--text3);margin-top:10px;line-height:1.6;">・年貨單<b>不會</b>自動送進 ERP（送單程式、「📤 送進ERP」按鈕都不送）。<br>・客戶送出時先帶這一批的第一天，請逐店排好（可以選任何日期，範圍外的會標黃色）；排好的店客戶 App 會顯示到貨日。<br>・上方每天的卡片：這批的店數＋件數、司機，以及同一天其他批年貨、已經下的一般單店數，方便看貨量調動。<br>・排好後按「📥 匯出 Excel」（格式跟訂單頁的匯出一樣），匯入 Ecount 後再確認標記「已確認」。<br>・已進 ERP 的店不能再改日期，要改請先在 Ecount 修改。</div>`;
 }
 function nySetDate(k,sk,d){
   if(!d) return;
   const orders=getOrders(); const y=String(nyCfgOrDefault().year||'');
-  let n=0; orders.forEach(o=>{ if(o.newYear&&String(o.newYear)===y&&o.nyBatch===k&&nyStoreKey(o)===sk&&o.status!=='rejected'&&!o.erpSent){ o.deliveryDate=d; n++; } });
+  let n=0; orders.forEach(o=>{ if(o.newYear&&String(o.newYear)===y&&o.nyBatch===k&&nyStoreKey(o)===sk&&o.status==='nyhold'&&!o.erpSent){ o.deliveryDate=d; o.nyDateSet=true; n++; } });
   if(n){ saveOrders(orders); renderNewYearAdmin(); }
 }
 function nySetAllDate(k){
@@ -2302,22 +2323,28 @@ function nySetAllDate(k){
   const t=orders.filter(o=>o.newYear&&String(o.newYear)===y&&o.nyBatch===k&&o.status==='nyhold');
   if(!t.length) return alert('這一批沒有待排程的年貨單');
   if(!confirm(`把 ${new Set(t.map(nyStoreKey)).size} 間待排程的店，到貨日都設成 ${nyMD(d)}？`)) return;
-  t.forEach(o=>o.deliveryDate=d); saveOrders(orders); renderNewYearAdmin();
+  t.forEach(o=>{ o.deliveryDate=d; o.nyDateSet=true; }); saveOrders(orders); renderNewYearAdmin();
 }
-function nyConfirmBatch(k){
+function nyExportErp(k){
   const orders=getOrders(); const y=String(nyCfgOrDefault().year||''); const dates=nyDates(k);
-  const t=orders.filter(o=>o.newYear&&String(o.newYear)===y&&o.nyBatch===k&&o.status==='nyhold');
-  if(!t.length) return alert('這一批沒有待排程的年貨單');
-  const bad=t.filter(o=>!o.deliveryDate);
-  if(bad.length) return alert('有 '+bad.length+' 張還沒有到貨日，請先排好日期');
-  const out=t.filter(o=>!dates.includes(o.deliveryDate));
+  const only=document.getElementById('nyExpDate')?.value||'';
+  const t=orders.filter(o=>o.newYear&&String(o.newYear)===y&&o.nyBatch===k&&o.status==='nyhold'&&!o.erpSent&&(!only||o.deliveryDate===only));
+  if(!t.length) return alert('沒有可以匯出的年貨單（已進 ERP 的不會重複匯出）');
+  if(t.some(o=>!o.deliveryDate)) return alert('有年貨單還沒有到貨日，請先排好日期');
+  const notSet=new Set(t.filter(o=>!o.nyDateSet).map(nyStoreKey)).size;
+  const out=t.filter(o=>!dates.includes(o.deliveryDate)).length;
   const byDate={}; t.forEach(o=>{ byDate[o.deliveryDate]=(byDate[o.deliveryDate]||0)+1; });
-  if(!confirm(`確定排程「${nyBatchInfo(k).name}」${new Set(t.map(nyStoreKey)).size} 間店？\n\n${Object.keys(byDate).sort().map(d=>nyMD(d)+'：'+byDate[d]+' 張').join('\n')}${out.length?'\n\n⚠️ 有 '+out.length+' 張的日期不在這一批的範圍內':''}\n\n確定後會改成「待確認」，送單程式下一次就會送進 ERP。`)) return;
-  const now=twISOString();
-  t.forEach(o=>{ o.status='pending'; o.nyScheduledAt=now; });
-  saveOrders(orders); renderNewYearAdmin();
-  alert('已確定排程。要馬上送進 ERP，可到「訂單」頁按「📤 送進ERP」。');
+  if(!confirm(`匯出「${nyBatchInfo(k).name}」${new Set(t.map(nyStoreKey)).size} 間店的 ERP 銷貨單 Excel？\n\n${Object.keys(byDate).sort().map(d=>nyMD(d)+'：'+byDate[d]+' 張').join('\n')}${notSet?'\n\n⚠️ 有 '+notSet+' 間店還沒排過日期（用的是預設第一天）':''}${out?'\n⚠️ 有 '+out+' 張日期不在這一批的範圍內':''}`)) return;
+  const n=exportExcel('ny',null,null,null,new Set(t.map(o=>o.id)));
+  if(!n) return;
+  setTimeout(()=>{
+    if(!confirm('Excel 已下載。\n\n匯入 Ecount 之後，按「確定」把這 '+t.length+' 張年貨單標記為「已確認」（＝已進 ERP，之後不能改日期）。\n還沒匯入就按「取消」，之後可以再匯出一次。')) return;
+    const ids=new Set(t.map(o=>o.id)); const all=getOrders(); const now=twISOString();
+    all.forEach(o=>{ if(ids.has(o.id)&&o.status==='nyhold'){ o.status='confirmed'; o.nyExportedAt=now; } });
+    saveOrders(all); renderNewYearAdmin();
+  },600);
 }
+
 /* ── 品項分批 ── */
 function nyProdHtml(){
   const c=nyCfgOrDefault();
@@ -2368,6 +2395,9 @@ function nySetHtml(){
       <span>不退貨品項</span><div><input id="nyNR" value="${escHtml((c.noReturn||[]).join(', '))}" placeholder="品項編碼，用逗號分隔" style="${inp}width:100%;">
         <div style="font-size:0.72rem;color:var(--text2);margin-top:4px;">${(c.noReturn||[]).map(code=>{const p=prods.find(x=>x.code===code);return escHtml(code+' '+(p?p.name:'（找不到）'));}).join('、')}</div>
         <div style="font-size:0.72rem;color:var(--text3);">要客戶勾選＋手寫簽名「用不完不退貨」的品項（鐵板麵＝涼麵 CN002／CN002Y）。</div></div>
+      <span>不叫年貨的店</span><div><input id="nyEX" value="${escHtml(nyExcludeList().join(', '))}" placeholder="門市帳號，用逗號分隔" style="${inp}width:100%;">
+        <div style="font-size:0.72rem;color:var(--text2);margin-top:4px;">${nyExcludeList().map(a=>{const cu=getCustomers().find(x=>String(x.account||'').toUpperCase()===a);return escHtml(a+' '+(cu?(cu.company||cu.name):'（找不到）'));}).join('、')}</div>
+        <div style="font-size:0.72rem;color:var(--text3);">這些店的 App 不會出現年貨分頁，也不列在「還沒下年貨的店」。</div></div>
     </div>
     <div style="font-size:0.72rem;color:var(--text3);margin-top:10px;line-height:1.6;">・日期是今年預估的配送區間，客戶 App 顯示「預計 x/x～x/x」；實際到貨日在「🚚 排程」逐店排。<br>・「除夕當天常溫商品暫停配送」固定顯示在客戶 App。<br>・過了截止日客戶就不能再送年貨單（仍看得到已送出的）。</div>
     <button class="export-btn" style="background:#c62828;margin-top:12px;width:100%;padding:12px;" onclick="nySaveSettings()">💾 儲存年貨設定</button>
@@ -2377,7 +2407,8 @@ async function nySaveSettings(){
   const c=nyCfgOrDefault(); const g=id=>document.getElementById(id).value.trim();
   const batches={}; for(const b of NY_BATCHES){ const f=g('nyF_'+b.key), t=g('nyT_'+b.key)||f; if(f&&t<f) return alert(b.name+' 的結束日比開始日早'); batches[b.key]={from:f,to:t}; }
   const obj={...c,active:document.getElementById('nyActive').checked,year:g('nyYear'),title:g('nyTitle')||'年貨訂購',deadline:g('nyDeadline'),batches,note:document.getElementById('nyNoteCfg').value.trim(),
-    noReturn:[...new Set(g('nyNR').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],prodBatch:c.prodBatch||{}};
+    noReturn:[...new Set(g('nyNR').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],
+    excludeStores:[...new Set(g('nyEX').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],prodBatch:c.prodBatch||{}};
   if(!obj.year) return alert('請填年度');
   const unk=obj.noReturn.filter(code=>!getProducts().some(p=>p.code===code));
   if(unk.length&&!confirm('這些編碼在 App 品項裡找不到：'+unk.join('、')+'\n仍要儲存？')) return;
