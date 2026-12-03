@@ -795,9 +795,27 @@ function getWeeklyViolations(deliv){
 function weeklyMsg(v){ return v.map(x=>`「${x.name}」每週限 ${x.lim} ${x.unit}，這週已訂 ${x.used}，最多還能訂 ${Math.max(0,x.lim-x.used)}`).join('<br>'); }
 function renderWeeklyWarn(){
   const el=document.getElementById('weeklyWarn'); if(!el) return;
-  const v=getWeeklyViolations(document.getElementById('delivDateSel')?.value||'');
-  el.innerHTML=v.length?'⚠️ 超過每週訂購上限，請調整數量或換一週到貨：<br>'+weeklyMsg(v):'';
-  el.style.display=v.length?'block':'none';
+  const dv=document.getElementById('delivDateSel')?.value||'';
+  const v=getWeeklyViolations(dv);
+  const amb=pickupMode?[]:ambBlockedItems(dv);
+  const parts=[];
+  if(v.length) parts.push('⚠️ 超過每週訂購上限，請調整數量或換一週到貨：<br>'+weeklyMsg(v));
+  if(amb.length) parts.push(ambMsg(amb).replace(/\n/g,'<br>'));
+  el.innerHTML=parts.join('<br><br>');
+  el.style.display=parts.length?'block':'none';
+}
+/* ── 春節期間乾貨停送：到貨日在「乾貨最後配送日」之後、「恢復配送日」之前，常溫品項只能自取（後台年貨設定） ── */
+function ambBlocked(d){
+  const c=(_CACHE.config||{}).newYear||{}; const L=c.ambLastDeliv;
+  if(!L||!d||d<=L) return false;
+  if(c.ambResume&&d>=c.ambResume) return false;
+  return true;
+}
+function isAmbientItem(it){ const p=getProducts().find(x=>x.code===it.code)||it; return p.storage!=='冷凍'&&p.storage!=='冷藏'; }
+function ambBlockedItems(d){ return ambBlocked(d)?Object.values(cart).filter(isAmbientItem):[]; }
+function ambMsg(items){
+  const c=(_CACHE.config||{}).newYear||{};
+  return `🚫 春節期間乾貨（常溫品項）最後配送日是 ${delivLabel(c.ambLastDeliv)}，${c.ambResume?delivLabel(c.ambResume)+' 恢復配送':'恢復配送日另行通知'}；這段期間乾貨只能自取：\n${items.map(i=>'・'+i.name).join('\n')}\n\n請在購物車勾選「我要自取」，或移除乾貨、改選 ${delivLabel(c.ambLastDeliv)} 以前到貨。`;
 }
 function renderDelivSelect(){
   const sel=document.getElementById('delivDateSel'); if(!sel) return;
@@ -822,7 +840,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b146'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b147'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
@@ -929,6 +947,8 @@ async function submitOrder(){
   if(!deliveryDate){ alert('請選擇到貨日期'); return; }
   const _wv=getWeeklyViolations(deliveryDate);
   if(_wv.length){ alert('超過每週訂購上限：\n'+weeklyMsg(_wv).replace(/<br>/g,'\n')); renderWeeklyWarn(); return; }
+  const _amb=isPickup?[]:ambBlockedItems(deliveryDate);
+  if(_amb.length){ alert(ambMsg(_amb)); renderWeeklyWarn(); return; }
   const _habit=getHabitAlerts(deliveryDate);
   if(_habit.length&&!confirm('📋 叫貨量提醒\n\n'+_habit.map(t=>'・'+t).join('\n')+'\n\n按「確定」照樣送出，按「取消」回去修改。')) return;
   order.deliveryDate=deliveryDate;
@@ -1015,7 +1035,7 @@ function renderMyOrders(){
     const totalHtml=showP?`<div style="margin-top:8px;text-align:right;font-size:0.88rem;font-weight:800;color:var(--teal);">合計 ${fmt(o.total)}</div>`:'';
     return `<div class="order-card" onclick="toggleOrderDetail('${o.id}')" style="cursor:pointer;">
       <div class="order-card-head">
-        <div><div class="order-no">${o.id}</div><div class="order-date">${o.newYear?'<span style="color:#c62828;font-weight:800;">🧧年貨'+(o.nyBatch?'・'+nyBatchInfo(o.nyBatch).name:'')+'</span> · ':''}${o.createdAt.slice(0,10)}${o.status==='nyhold'?' · 預計 '+nyRange(o.nyBatch):(o.deliveryDate?' · '+(o.pickup?'取貨':'到貨')+' '+delivLabel(o.deliveryDate):'')}${o.pickup?' · 🚗 自取':''}</div></div>
+        <div><div class="order-no">${o.id}</div><div class="order-date">${o.newYear?'<span style="color:#c62828;font-weight:800;">🧧年貨'+(o.nyBatch?'・'+nyBatchInfo(o.nyBatch).name:'')+'</span> · ':''}${o.createdAt.slice(0,10)}${(o.status==='nyhold'&&!o.nyDateSet)?' · 預計 '+nyRange(o.nyBatch):(o.deliveryDate?' · '+(o.pickup?'取貨':'到貨')+' '+delivLabel(o.deliveryDate):'')}${o.pickup?' · 🚗 自取':''}</div></div>
         <div style="display:flex;align-items:center;gap:8px;">
           <span class="order-status ${STATUS_CLASS[o.status]||'status-pending'}">${STATUS_LABEL[o.status]||o.status}</span>
           <span id="orderArrow-${o.id}" style="font-size:0.8rem;color:var(--text3);">▼</span>
@@ -1213,18 +1233,21 @@ function toggleOrderDetail(id){
    🧧 年貨專區
    設定存在 cp_data/config.data.newYear（後台「年貨」分頁設定）
    年貨單送出時狀態是 nyhold（年貨待排程），送單程式只送 pending，所以不會提早進 ERP；
-   後台排好到貨日、按「確定排程」才改成 pending。
+   年貨一律不自動進 ERP：後台排好日期、匯出 Excel 手動匯入 Ecount 後才改 confirmed。
 ════════════════════════════ */
 const NY_BATCHES=[
   {key:'amb',name:'常溫',icon:'📦',sfx:'A'},
   {key:'frz',name:'冷凍',icon:'❄️',sfx:'F'},
   {key:'eve',name:'冷藏＋堡體',icon:'🧧',sfx:'E'}
 ];
+const NY_DEFAULT_EXCLUDE=['K40608','K40202']; // 華盛頓中學美食街、早安廚房興大店
 const NY_DEFAULT_NORETURN=['CR001','CR002','CN001','CN001D','CN002','CN002Y'];
 let nyCart={}, nyBatchSel='amb', nyView='list', nyHasInk=false, nyLastResult=null;
 function nyCfg(){ return (_CACHE.config||{}).newYear||null; }
-function nyActive(){ const c=nyCfg(); return !!(c&&c.active); }
-function nyOpen(){ const c=nyCfg(); if(!c||!c.active) return false; return !c.deadline||twDateStr()<=c.deadline; }
+// 不叫年貨的店（後台設定 excludeStores，帳號）看不到年貨分頁
+function nyExcluded(){ const c=nyCfg()||{}; const ex=Array.isArray(c.excludeStores)?c.excludeStores:NY_DEFAULT_EXCLUDE; return !!(currentUser&&ex.includes(String(currentUser.account||'').toUpperCase())); }
+function nyActive(){ const c=nyCfg(); return !!(c&&c.active)&&!nyExcluded(); }
+function nyOpen(){ const c=nyCfg(); if(!nyActive()) return false; return !c.deadline||twDateStr()<=c.deadline; }
 function nyYear(){ const c=nyCfg(); return String((c&&c.year)||''); }
 function nyNoReturn(){ const c=nyCfg(); return (c&&Array.isArray(c.noReturn))?c.noReturn:NY_DEFAULT_NORETURN; }
 // 品項屬於哪一批：後台有手動指定就用指定的；否則 BB 開頭（堡體麵包）→除夕、冷凍→冷凍、冷藏→除夕、其他→常溫
@@ -1272,7 +1295,7 @@ function renderNewYear(){
   const body=document.getElementById('nyBody');
   if(!body) return;
   const c=nyCfg();
-  if(!c||!c.active){ body.innerHTML='<div class="no-results">目前沒有開放年貨訂購</div>'; document.getElementById('nyBar').style.display='none'; return; }
+  if(!nyActive()){ body.innerHTML='<div class="no-results">目前沒有開放年貨訂購</div>'; document.getElementById('nyBar').style.display='none'; return; }
   if(nyView==='review'){ nyRenderReview(); return; }
   if(nyView==='done'){ nyRenderDone(); return; }
   const keepQ=document.getElementById('nySearch')?.value||'';
@@ -1298,8 +1321,8 @@ function nyHeadHtml(){
       ${NY_BATCHES.map(b=>{
         const os=mine.filter(o=>o.nyBatch===b.key); if(!os.length) return '';
         const n=os.reduce((s,o)=>s+(o.items||[]).length,0);
-        const hold=os.some(o=>o.status==='nyhold');
-        const dates=[...new Set(os.filter(o=>o.status!=='nyhold').map(o=>o.deliveryDate).filter(Boolean))].sort();
+        const hold=os.some(o=>o.status==='nyhold'&&!o.nyDateSet);
+        const dates=[...new Set(os.filter(o=>o.status!=='nyhold'||o.nyDateSet).map(o=>o.deliveryDate).filter(Boolean))].sort();
         return `<div>${b.icon} ${b.name}：${n} 項　${hold?'<span style="color:#c47f00;font-weight:700;">⏳ 到貨日排定中</span>':''}${dates.length?'<span style="color:var(--teal);font-weight:800;">✅ 到貨 '+dates.map(delivLabel).join('、')+'</span>':''}</div>`;
       }).join('')}
       <div style="color:var(--text3);font-size:0.72rem;">明細可到「訂單」頁查看；要修改已送出的年貨單請聯絡橙沛。</div>
