@@ -2165,8 +2165,9 @@ const NY_DEFAULT={active:false,year:'2027',title:'2027 年貨訂購',deadline:'2
 function nyAmbExempt(){ const c=nyCfgOrDefault(); return Array.isArray(c.ambExempt)?c.ambExempt:['FKS001']; }
 function nyAmbBlocked(d,acct){ const c=nyCfgOrDefault(); const L=c.ambLastDeliv; if(!L||!d||d<=L) return false; if(c.ambResume&&d>=c.ambResume) return false; if(acct&&nyAmbExempt().includes(String(acct).toUpperCase())) return false; return true; }
 function nyAmbItems(orders){ const prods=getProducts(); const out=[]; orders.forEach(o=>(o.items||[]).forEach(i=>{ const p=prods.find(x=>x.code===i.code)||i; if(p.storage!=='冷凍'&&p.storage!=='冷藏') out.push(i.name); })); return [...new Set(out)]; }
+// 年貨的常溫品項也只送到乾貨最後配送日（例外店除外）：排到之後的日期直接擋下
 function nyAmbWarnOk(orders,d){ if(!nyAmbBlocked(d)) return true; orders=orders.filter(o=>!nyAmbExempt().includes(String(o.customerAccount||'').toUpperCase())); const it=nyAmbItems(orders); if(!it.length) return true; const c=nyCfgOrDefault();
-  return confirm(`⚠️ ${nyMD(d)} 在乾貨停送期間（最後配送 ${nyMD(c.ambLastDeliv)}，${c.ambResume?nyMD(c.ambResume)+' 恢復':'恢復日未設定'}），這些乾貨只能自取：\n${it.slice(0,10).join('、')}${it.length>10?'…':''}\n\n確定還是要排這天？`); }
+  alert(`🚫 不能排 ${nyMD(d)}：常溫商品只送到 ${nyMD(c.ambLastDeliv)}（鳳山等例外店除外），這幾項是常溫：\n${it.slice(0,10).join('、')}${it.length>10?'…':''}\n\n請改排 ${nyMD(c.ambLastDeliv)} 以前。`); return false; }
 function nyExcludeList(){ const c=nyCfgOrDefault(); return Array.isArray(c.excludeStores)?c.excludeStores:NY_DEFAULT_EXCLUDE; }
 let _nySub='sum', _nySumBatch='all', _nySchBatch='amb', _nyLoaded=false, _nyProdDraft=null, _nyProdQ='';
 function nyCfg(){ return (_CACHE.config||{}).newYear||null; }
@@ -2341,6 +2342,8 @@ function nyExportErp(k){
   const t=orders.filter(o=>o.newYear&&String(o.newYear)===y&&o.nyBatch===k&&o.status==='nyhold'&&!o.erpSent&&(!only||o.deliveryDate===only));
   if(!t.length) return alert('沒有可以匯出的年貨單（已進 ERP 的不會重複匯出）');
   if(t.some(o=>!o.deliveryDate)) return alert('有年貨單還沒有到貨日，請先排好日期');
+  const ambBad=[...new Set(t.filter(o=>nyAmbBlocked(o.deliveryDate,o.customerAccount)&&nyAmbItems([o]).length).map(nyStoreName))];
+  if(ambBad.length) return alert('🚫 這些店有常溫商品排在乾貨最後配送日之後，請先改日期：\n'+ambBad.join('\n'));
   const notSet=new Set(t.filter(o=>!o.nyDateSet).map(nyStoreKey)).size;
   const out=t.filter(o=>!dates.includes(o.deliveryDate)).length;
   const byDate={}; t.forEach(o=>{ byDate[o.deliveryDate]=(byDate[o.deliveryDate]||0)+1; });
@@ -2365,7 +2368,7 @@ function nyProdHtml(){
   const ALL=[...NY_BATCHES,{key:'off',name:'不開放年貨',icon:'🚫'}];
   const groups=ALL.map(b=>({b,ps:prods.filter(p=>nyBatchOf(p,_nyProdDraft)===b.key)}));
   const changed=JSON.stringify(_nyProdDraft)!==JSON.stringify(c.prodBatch||{});
-  return `<div style="font-size:0.78rem;color:var(--text2);line-height:1.7;margin-bottom:8px;">自動分批：常溫→📦乾貨、冷凍→❄️冷凍、冷藏＋BB 開頭麵包（堡體）→🧧冷藏＋堡體。下面可個別改，改過的標 🔧（改完記得按儲存）。下架品項不列。</div>
+  return `<div style="font-size:0.78rem;color:#c62828;line-height:1.7;margin-bottom:4px;">⚠️ 常溫品項如果分到乾貨最後配送日（${nyMD(c.ambLastDeliv)||'未設定'}）之後才送的批次，客戶 App 會自動改成跟📦乾貨一起送（鳳山等例外店除外）。</div><div style="font-size:0.78rem;color:var(--text2);line-height:1.7;margin-bottom:8px;">自動分批：常溫→📦乾貨、冷凍→❄️冷凍、冷藏＋BB 開頭麵包（堡體）→🧧冷藏＋堡體。下面可個別改，改過的標 🔧（改完記得按儲存）。下架品項不列。</div>
     <div style="display:flex;gap:6px;margin-bottom:10px;">
       <input id="nyProdQ" value="${escHtml(_nyProdQ)}" placeholder="搜尋品名／編碼" onkeydown="if(event.key==='Enter'){_nyProdQ=this.value;renderNewYearAdmin();}" style="flex:1;padding:8px 10px;border:1.5px solid var(--admin-border);border-radius:8px;font-size:0.9rem;">
       <button class="export-btn" style="background:var(--teal);" onclick="_nyProdQ=document.getElementById('nyProdQ').value;renderNewYearAdmin()">搜尋</button>
@@ -2423,6 +2426,7 @@ async function nySaveSettings(){
     noReturn:[...new Set(g('nyNR').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],
     excludeStores:[...new Set(g('nyEX').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],prodBatch:c.prodBatch||{}};
   if(!obj.year) return alert('請填年度');
+  if(obj.ambLastDeliv&&obj.batches.amb&&obj.batches.amb.to>obj.ambLastDeliv) return alert('📦乾貨批次的結束日不能晚於乾貨最後配送日（'+nyMD(obj.ambLastDeliv)+'）');
   if(obj.ambLastDeliv&&obj.ambResume&&obj.ambResume<=obj.ambLastDeliv) return alert('乾貨恢復配送日要在最後配送日之後');
   const unk=obj.noReturn.filter(code=>!getProducts().some(p=>p.code===code));
   if(unk.length&&!confirm('這些編碼在 App 品項裡找不到：'+unk.join('、')+'\n仍要儲存？')) return;

@@ -842,7 +842,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b149'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b150'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
@@ -1255,11 +1255,13 @@ function nyNoReturn(){ const c=nyCfg(); return (c&&Array.isArray(c.noReturn))?c.
 // 品項屬於哪一批：後台有手動指定就用指定的；否則 BB 開頭（堡體麵包）→除夕、冷凍→冷凍、冷藏→除夕、其他→常溫
 function nyBatchOf(p){
   const o=((nyCfg()||{}).prodBatch||{})[p.code];
-  if(o) return o;
-  if(/^BB/.test(p.code)) return 'eve';
-  if(p.storage==='冷凍') return 'frz';
-  if(p.storage==='冷藏') return 'eve';
-  return 'amb';
+  let k=o||(/^BB/.test(p.code)?'eve':p.storage==='冷凍'?'frz':p.storage==='冷藏'?'eve':'amb');
+  // 常溫品項只送到乾貨最後配送日（2/1）：被分到之後才送的批次，改跟乾貨一起送（鳳山等例外店不改）
+  if(k!=='amb'&&k!=='off'&&p.storage!=='冷凍'&&p.storage!=='冷藏'){
+    const b=((nyCfg()||{}).batches||{})[k]||{};
+    if(ambBlocked(b.from||b.to)) k='amb';
+  }
+  return k;
 }
 function nyBatchInfo(key){ return NY_BATCHES.find(b=>b.key===key)||{key,name:key,icon:'',sfx:'X'}; }
 function nyRange(key){
