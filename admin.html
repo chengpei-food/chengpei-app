@@ -2160,7 +2160,7 @@ const NY_DEFAULT_EXCLUDE=['K40608','K40202']; // 華盛頓中學美食街、早�
 const NY_DEFAULT_NORETURN=['CR001','CR002','CN001','CN001D','CN002','CN002Y'];
 const NY_DEFAULT={active:false,year:'2027',title:'2027 年貨訂購',deadline:'2026-12-29',
   batches:{amb:{from:'2027-01-18',to:'2027-01-22'},frz:{from:'2027-01-25',to:'2027-01-29'},eve:{from:'2027-02-04',to:'2027-02-05'}},
-  note:'開工日到貨時間如有延遲請見諒',ambLastDeliv:'2027-02-01',ambResume:'',ambExempt:['FKS001'],noReturn:NY_DEFAULT_NORETURN.slice(),excludeStores:NY_DEFAULT_EXCLUDE.slice(),prodBatch:{}};
+  note:'開工日到貨時間如有延遲請見諒',ambLastDeliv:'2027-02-01',ambResume:'',holFrom:'2027-02-05',holTo:'2027-02-14',ambExempt:['FKS001'],noReturn:NY_DEFAULT_NORETURN.slice(),excludeStores:NY_DEFAULT_EXCLUDE.slice(),prodBatch:{}};
 // 春節乾貨停送：到貨日在 ambLastDeliv 之後、ambResume（開工日）之前，常溫品項只能自取
 function nyAmbExempt(){ const c=nyCfgOrDefault(); return Array.isArray(c.ambExempt)?c.ambExempt:['FKS001']; }
 function nyAmbBlocked(d,acct){ const c=nyCfgOrDefault(); const L=c.ambLastDeliv; if(!L||!d||d<=L) return false; if(c.ambResume&&d>=c.ambResume) return false; if(acct&&nyAmbExempt().includes(String(acct).toUpperCase())) return false; return true; }
@@ -2198,7 +2198,7 @@ async function renderNewYearAdmin(){
   if(!_nyLoaded){ body.innerHTML='<div class="empty-state">⏳ 讀取年貨設定…</div>'; await nyLoadCfg(); }
   if(db&&!_ordersLoaded){ body.innerHTML='<div class="empty-state">⏳ 正在讀取雲端最新訂單…</div>'; return; }
   const c=nyCfg();
-  const subs=[['sum','📊 彙總・叫貨'],['sch','🚚 排程'],['prod','🏷️ 品項分批'],['set','⚙️ 設定']];
+  const subs=[['sum','📊 彙總・叫貨'],['sch','🚚 排程'],['hol','🗓️ 店休調查'],['prod','🏷️ 品項分批'],['set','⚙️ 設定']];
   const head=`<div style="background:#FDECEA;border:1.5px solid #e9a9a9;border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:0.82rem;line-height:1.7;">
     <b style="color:#c62828;">🧧 ${escHtml((c||NY_DEFAULT).title)}</b>　${c&&c.active?'<span style="color:#2e7d32;font-weight:800;">🟢 客戶 App 開放中</span>':'<span style="color:#999;font-weight:800;">⚪ 未開放（客戶看不到）</span>'}
     ${c&&c.deadline?`　截止 ${nyMD(c.deadline)}`:''}${c&&c.ambLastDeliv?`　乾貨最後配送 ${nyMD(c.ambLastDeliv)}`+(c.ambResume?`、${nyMD(c.ambResume)} 恢復`:'　<b style="color:#c62828;">⚠️ 乾貨恢復配送日還沒填（到「⚙️ 設定」填開工日）</b>'):''}<br>${NY_BATCHES.map(b=>`${b.icon}${b.name} ${nyRangeTxt(b.key)}`).join('　')}
@@ -2207,6 +2207,7 @@ async function renderNewYearAdmin(){
   let main='';
   if(_nySub==='sum') main=nySumHtml();
   else if(_nySub==='sch') main=nySchHtml();
+  else if(_nySub==='hol') main=nyHolHtmlAdmin();
   else if(_nySub==='prod') main=isLimited()?'<div class="empty-state">只有超級管理員可以調整品項分批</div>':nyProdHtml();
   else main=isLimited()?'<div class="empty-state">只有超級管理員可以修改年貨設定</div>':nySetHtml();
   const keepScroll=body.scrollTop;
@@ -2264,6 +2265,7 @@ function nyStoreGroups(k){
 function nyCustOf(sk){ return getCustomers().find(c=>String(c.id)===sk||String(c.account||'')===sk)||null; }
 function nyDriver(g,d){ if(g.orders[0].pickup) return '自取'; const c=nyCustOf(g.key); return parseLogisticsForDow((c&&c.logistics)||'',nyDow(d))||'未設定'; }
 function nySchHtml(){
+  nyHolListen();
   const k=_nySchBatch, dates=nyDates(k), groups=nyStoreGroups(k);
   const chips=NY_BATCHES.map(b=>`<span class="filter-chip${k===b.key?' active':''}" onclick="_nySchBatch='${b.key}';renderNewYearAdmin()">${b.icon}${b.name}（${nyStoreGroups(b.key).length}）</span>`).join('');
   if(!dates.length) return `<div style="margin-bottom:10px;">${chips}</div><div class="empty-state">這一批還沒設定日期，請到「⚙️ 設定」填寫</div>`;
@@ -2295,7 +2297,7 @@ function nySchHtml(){
     const sk=g.key.replace(/'/g,'');
     return `<tr>
       <td style="${tdc}font-size:0.8rem;"><b>${escHtml(g.name)}</b>${g.sign?` <span title="有不退貨簽名，點一下列印" style="cursor:pointer;" onclick="nyPrintSigns('${sk}')">✍️</span>`:''}<div style="font-size:0.7rem;color:var(--text3);">${g.items.size} 項・${g.qty} 件${days.length?'・平常到貨週'+days.join(''):''}</div></td>
-      <td style="${tdc}"><input type="date" value="${d}" ${sent?'disabled':''} onchange="nySetDate('${k}','${sk}',this.value)" style="padding:5px 6px;border:1.5px solid ${d&&!dates.includes(d)?'#F5A200':'var(--admin-border)'};border-radius:8px;font-size:0.82rem;background:#fff;">${d?`<div style="font-size:0.68rem;color:var(--text3);">${nyMD(d)}${dates.includes(d)?'':'・範圍外'}</div>`:''}${d&&nyAmbBlocked(d,g.orders[0].customerAccount)&&nyAmbItems(g.orders).length?'<div style="font-size:0.68rem;color:#c62828;font-weight:800;">🚫 有乾貨・只能自取</div>':''}</td>
+      <td style="${tdc}"><input type="date" value="${d}" ${sent?'disabled':''} onchange="nySetDate('${k}','${sk}',this.value)" style="padding:5px 6px;border:1.5px solid ${d&&!dates.includes(d)?'#F5A200':'var(--admin-border)'};border-radius:8px;font-size:0.82rem;background:#fff;">${d?`<div style="font-size:0.68rem;color:var(--text3);">${nyMD(d)}${dates.includes(d)?'':'・範圍外'}</div>`:''}${d&&nyHolClosed(g.key,d)?'<div style="font-size:0.68rem;color:#c62828;font-weight:800;">🗓️ 這天店休</div>':''}${d&&nyAmbBlocked(d,g.orders[0].customerAccount)&&nyAmbItems(g.orders).length?'<div style="font-size:0.68rem;color:#c62828;font-weight:800;">🚫 有乾貨・只能自取</div>':''}</td>
       <td style="${tdc}font-size:0.78rem;">${escHtml(d?nyDriver(g,d):'—')}</td>
       <td style="${tdc}font-size:0.74rem;white-space:nowrap;">${sent?'<span style="color:#2e7d32;font-weight:800;">已進ERP</span>':!hold?'<span style="color:#c47f00;font-weight:800;">'+escHtml(STATUS_LABEL[g.orders[0].status]||g.orders[0].status)+'</span>':dateSet?'<span style="color:#00796b;font-weight:800;">已排日期</span>':'<span style="color:#c62828;font-weight:800;">待排程</span>'}</td>
     </tr>`;
@@ -2324,6 +2326,7 @@ function nySetDate(k,sk,d){
   const orders=getOrders(); const y=String(nyCfgOrDefault().year||'');
   const tg=orders.filter(o=>o.newYear&&String(o.newYear)===y&&o.nyBatch===k&&nyStoreKey(o)===sk&&o.status==='nyhold'&&!o.erpSent);
   if(!nyAmbWarnOk(tg,d)){ renderNewYearAdmin(); return; }
+  if(nyHolClosed(sk,d)&&!confirm(`🗓️ 這間店回覆 ${nyMD(d)} 休息，確定還是要排這天到貨？`)){ renderNewYearAdmin(); return; }
   let n=0; tg.forEach(o=>{ o.deliveryDate=d; o.nyDateSet=true; n++; });
   if(n){ saveOrders(orders); renderNewYearAdmin(); }
 }
@@ -2334,6 +2337,8 @@ function nySetAllDate(k){
   if(!t.length) return alert('這一批沒有待排程的年貨單');
   if(!confirm(`把 ${new Set(t.map(nyStoreKey)).size} 間待排程的店，到貨日都設成 ${nyMD(d)}？`)) return;
   if(!nyAmbWarnOk(t,d)) return;
+  const holN=[...new Set(t.map(nyStoreKey))].filter(sk=>nyHolClosed(sk,d));
+  if(holN.length&&!confirm(`🗓️ 其中 ${holN.length} 間店回覆 ${nyMD(d)} 休息，仍要一起設定？（取消＝不設定）`)) return;
   t.forEach(o=>{ o.deliveryDate=d; o.nyDateSet=true; }); saveOrders(orders); renderNewYearAdmin();
 }
 function nyExportErp(k){
@@ -2356,6 +2361,61 @@ function nyExportErp(k){
     all.forEach(o=>{ if(ids.has(o.id)&&o.status==='nyhold'){ o.status='confirmed'; o.nyExportedAt=now; } });
     saveOrders(all); renderNewYearAdmin();
   },600);
+}
+
+/* ── 🗓️ 春節營業狀況調查（店家在客戶 App 年貨頁勾休息日；appConfig/nyHoliday_{年度}） ── */
+let _nyHolData=null, _nyHolUnsub=null, _nyHolYear='';
+function nyHolDays(){ const c=nyCfgOrDefault(); if(!c.holFrom) return []; const out=[]; let d=c.holFrom; for(let i=0;i<40&&d<=(c.holTo||c.holFrom);i++){ out.push(d); d=stAddDays(d,1); } return out; }
+function nyHolListen(){
+  const y=String(nyCfgOrDefault().year||'');
+  if(!db||(_nyHolUnsub&&_nyHolYear===y)) return;
+  if(_nyHolUnsub) _nyHolUnsub();
+  _nyHolYear=y;
+  _nyHolUnsub=()=>{}; // 先佔位，避免回呼裡重畫又重複訂閱
+  const un=db.collection('appConfig').doc('nyHoliday_'+y).onSnapshot(sn=>{
+    _nyHolData=(sn.exists&&sn.data().stores)||{};
+    if(document.getElementById('tab-newyear')?.classList.contains('active')&&(_nySub==='hol'||_nySub==='sch')) renderNewYearAdmin();
+  },e=>{ console.warn('春節營業調查監聽失敗',e); _nyHolUnsub=null; });
+  _nyHolUnsub=un;
+}
+function nyHolOf(sk){ const c=nyCustOf(sk); return (_nyHolData||{})[String(c?c.id:sk)]||null; }
+function nyHolClosed(sk,d){ const h=nyHolOf(sk); return !!(h&&(h.days||[]).includes(d)); }
+function nyHolHtmlAdmin(){
+  nyHolListen();
+  const days=nyHolDays();
+  if(!days.length) return '<div class="empty-state">還沒設定調查日期範圍，請到「⚙️ 設定 → 春節營業調查」填寫</div>';
+  if(_nyHolData===null) return '<div class="empty-state">⏳ 讀取中…</div>';
+  const ex=nyExcludeList();
+  const custs=getCustomers().filter(c=>!ex.includes(String(c.account||'').toUpperCase())).sort((a,b)=>String(a.account||'').localeCompare(String(b.account||'')));
+  const replied=custs.filter(c=>_nyHolData[String(c.id)]);
+  const closedCnt=d=>replied.filter(c=>(_nyHolData[String(c.id)].days||[]).includes(d)).length;
+  const th='padding:5px 4px;border-bottom:2px solid var(--admin-border);font-size:0.7rem;color:var(--text2);white-space:nowrap;text-align:center;';
+  const td='padding:5px 4px;border-bottom:1px solid var(--admin-border);font-size:0.76rem;text-align:center;';
+  return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+      <span style="font-size:0.82rem;">已回覆 <b>${replied.length}</b> / ${custs.length} 間</span>
+      <button class="export-btn" style="background:var(--teal);" onclick="nyHolExport()">📥 匯出 Excel</button>
+    </div>
+    <div style="font-size:0.74rem;color:var(--text3);margin-bottom:6px;">店家在客戶 App「🧧年貨」頁最上面勾選；✕＝休息。排程時排到店休日會提醒。</div>
+    <div style="overflow-x:auto;"><table style="border-collapse:collapse;background:#fff;min-width:100%;">
+      <tr><th style="${th}text-align:left;">門市</th>${days.map(d=>`<th style="${th}">${nyMD(d).replace('（','<br>（')}</th>`).join('')}<th style="${th}text-align:left;">備註</th></tr>
+      <tr><td style="${td}text-align:left;color:#c62828;font-weight:800;">休息店數</td>${days.map(d=>`<td style="${td}color:#c62828;font-weight:800;">${closedCnt(d)||''}</td>`).join('')}<td style="${td}"></td></tr>
+      ${custs.map(c=>{ const h=_nyHolData[String(c.id)];
+        return `<tr style="${h?'':'background:#fafafa;'}"><td style="${td}text-align:left;white-space:nowrap;"><b>${escHtml(c.company||c.name)}</b> <span style="color:var(--text3);font-size:0.68rem;">${escHtml(c.account||'')}</span>${h?'':' <span style="color:#c47f00;font-size:0.68rem;font-weight:700;">未回覆</span>'}</td>
+          ${days.map(d=>`<td style="${td}${h&&(h.days||[]).includes(d)?'background:#FDECEA;color:#c62828;font-weight:800;':''}">${h?((h.days||[]).includes(d)?'✕':''):'—'}</td>`).join('')}
+          <td style="${td}text-align:left;font-size:0.7rem;color:var(--text2);">${h?escHtml(h.note||''):''}</td></tr>`; }).join('')}
+    </table></div>`;
+}
+function nyHolExport(){
+  const days=nyHolDays(), ex=nyExcludeList();
+  const rows=[['門市帳號','門市',...days.map(nyMD),'休息天數','備註','回覆時間']];
+  getCustomers().filter(c=>!ex.includes(String(c.account||'').toUpperCase())).sort((a,b)=>String(a.account||'').localeCompare(String(b.account||''))).forEach(c=>{
+    const h=(_nyHolData||{})[String(c.id)];
+    rows.push([c.account||'',c.company||c.name||'',...days.map(d=>h?((h.days||[]).includes(d)?'休':'營業'):''),h?(h.days||[]).length:'未回覆',h?(h.note||''):'',h?(h.at||'').replace('T',' ').slice(0,16):'']);
+  });
+  const wb=XLSX.utils.book_new(); const ws=XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols']=[{wch:10},{wch:20},...days.map(()=>({wch:9})),{wch:8},{wch:24},{wch:17}];
+  XLSX.utils.book_append_sheet(wb,ws,'春節營業狀況');
+  XLSX.writeFile(wb,`橙沛春節營業狀況_${nyCfgOrDefault().year}.xlsx`);
 }
 
 /* ── 品項分批 ── */
@@ -2407,6 +2467,7 @@ function nySetHtml(){
       <span>乾貨最後配送</span><input type="date" id="nyAmbLast" value="${c.ambLastDeliv||''}" style="${inp}">
       <span>乾貨恢復配送</span><div><input type="date" id="nyAmbResume" value="${c.ambResume||''}" style="${inp}"><div style="font-size:0.72rem;color:var(--text3);margin-top:4px;">開工日。最後配送日之後到這天之前，一般訂單和年貨的乾貨（常溫品項）都只能自取；沒填＝一直到填了才恢復。</div></div>
       <span>乾貨不限制的店</span><div><input id="nyAmbEx" value="${escHtml(nyAmbExempt().join(', '))}" placeholder="門市帳號，用逗號分隔" style="${inp}width:100%;"><div style="font-size:0.72rem;color:var(--text2);margin-top:4px;">${nyAmbExempt().map(a=>{const cu=getCustomers().find(x=>String(x.account||'').toUpperCase()===a);return escHtml(a+' '+(cu?(cu.company||cu.name):'（找不到）'));}).join('、')}</div></div>
+      <span>春節營業調查</span><div style="display:flex;gap:6px;align-items:center;"><input type="date" id="nyHolF" value="${c.holFrom||''}" style="${inp}flex:1;min-width:0;"><span>～</span><input type="date" id="nyHolT" value="${c.holTo||''}" style="${inp}flex:1;min-width:0;"></div>
       <span>備註</span><textarea id="nyNoteCfg" rows="2" style="${inp}font-family:inherit;">${escHtml(c.note||'')}</textarea>
       <span>不退貨品項</span><div><input id="nyNR" value="${escHtml((c.noReturn||[]).join(', '))}" placeholder="品項編碼，用逗號分隔" style="${inp}width:100%;">
         <div style="font-size:0.72rem;color:var(--text2);margin-top:4px;">${(c.noReturn||[]).map(code=>{const p=prods.find(x=>x.code===code);return escHtml(code+' '+(p?p.name:'（找不到）'));}).join('、')}</div>
@@ -2422,7 +2483,7 @@ function nySetHtml(){
 async function nySaveSettings(){
   const c=nyCfgOrDefault(); const g=id=>document.getElementById(id).value.trim();
   const batches={}; for(const b of NY_BATCHES){ const f=g('nyF_'+b.key), t=g('nyT_'+b.key)||f; if(f&&t<f) return alert(b.name+' 的結束日比開始日早'); batches[b.key]={from:f,to:t}; }
-  const obj={...c,active:document.getElementById('nyActive').checked,year:g('nyYear'),title:g('nyTitle')||'年貨訂購',deadline:g('nyDeadline'),ambLastDeliv:g('nyAmbLast'),ambResume:g('nyAmbResume'),ambExempt:[...new Set(g('nyAmbEx').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],batches,note:document.getElementById('nyNoteCfg').value.trim(),
+  const obj={...c,active:document.getElementById('nyActive').checked,year:g('nyYear'),title:g('nyTitle')||'年貨訂購',deadline:g('nyDeadline'),ambLastDeliv:g('nyAmbLast'),ambResume:g('nyAmbResume'),holFrom:g('nyHolF'),holTo:g('nyHolT')||g('nyHolF'),ambExempt:[...new Set(g('nyAmbEx').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],batches,note:document.getElementById('nyNoteCfg').value.trim(),
     noReturn:[...new Set(g('nyNR').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],
     excludeStores:[...new Set(g('nyEX').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],prodBatch:c.prodBatch||{}};
   if(!obj.year) return alert('請填年度');
