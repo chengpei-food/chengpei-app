@@ -1077,7 +1077,7 @@ function exportExcel(mode='all', storeId=null, dateFrom=null, dateTo=null, nyIds
     return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
   };
   const storeOf=o=>String(o.customerAccount||o.customerId||o.customerCompany||o.customerName||'');
-  const groupOf=o=>delivOf(o)+'|'+storeOf(o);
+  const groupOf=o=>delivOf(o)+'|'+storeOf(o)+(o.newYear?'|NY'+(o.nyBatch||''):''); // 年貨每批各自一張銷貨單
   // 每組（同送貨日＋同店家）最早的下單時間，用來決定店家先後
   const firstTime={};
   filtered.forEach(o=>{ const g=groupOf(o); if(!firstTime[g]||o.createdAt<firstTime[g]) firstTime[g]=o.createdAt; });
@@ -2152,7 +2152,7 @@ function callFn(name,data){
    狀態 nyhold＝年貨待排程，送單程式不送；年貨分頁「📥 匯出 Excel」手動匯入 Ecount 後才改 confirmed。
 ════════════════════════════ */
 const NY_BATCHES=[
-  {key:'amb',name:'常溫',icon:'📦'},
+  {key:'amb',name:'乾貨',icon:'📦'},
   {key:'frz',name:'冷凍',icon:'❄️'},
   {key:'eve',name:'冷藏＋堡體',icon:'🧧'}
 ];
@@ -2245,7 +2245,7 @@ function nySumHtml(){
       <button class="export-btn" style="background:#c62828;" onclick="nyExport()">📥 匯出年貨 Excel</button>
       <button class="export-btn" style="background:#5b6bbf;" onclick="nyPrintSigns()">🖨️ 列印不退貨簽回單</button>
     </div>
-    <div style="font-size:0.82rem;margin-bottom:8px;">已下年貨：<b>${ordered.size}</b> 間店，共 ${all.length} 張（每批一張）</div>
+    <div style="font-size:0.82rem;margin-bottom:8px;">已下年貨：<b>${ordered.size}</b> 間店，共 ${all.length} 張（每間店乾貨／冷凍／冷藏＋堡體各一張，追加會併進同一張）</div>
     ${notYet.length?`<details style="margin-bottom:10px;font-size:0.8rem;"><summary style="cursor:pointer;color:#c47f00;font-weight:700;">還沒下年貨的店（${notYet.length}）</summary><div style="padding:6px 0;line-height:1.8;">${notYet.map(c=>escHtml((c.company||c.name)+'（'+(c.account||'')+'）')).join('、')}</div></details>`:''}
     <div style="margin-bottom:8px;">${chips}</div>
     <div style="font-size:0.75rem;color:var(--text3);margin-bottom:6px;">叫貨用：依供應商分組，數量＝所有店加總（不含已拒絕）</div>
@@ -2365,7 +2365,7 @@ function nyProdHtml(){
   const ALL=[...NY_BATCHES,{key:'off',name:'不開放年貨',icon:'🚫'}];
   const groups=ALL.map(b=>({b,ps:prods.filter(p=>nyBatchOf(p,_nyProdDraft)===b.key)}));
   const changed=JSON.stringify(_nyProdDraft)!==JSON.stringify(c.prodBatch||{});
-  return `<div style="font-size:0.78rem;color:var(--text2);line-height:1.7;margin-bottom:8px;">自動分批：常溫→📦常溫、冷凍→❄️冷凍、冷藏＋BB 開頭麵包（堡體）→🧧冷藏＋堡體。下面可個別改，改過的標 🔧（改完記得按儲存）。下架品項不列。</div>
+  return `<div style="font-size:0.78rem;color:var(--text2);line-height:1.7;margin-bottom:8px;">自動分批：常溫→📦乾貨、冷凍→❄️冷凍、冷藏＋BB 開頭麵包（堡體）→🧧冷藏＋堡體。下面可個別改，改過的標 🔧（改完記得按儲存）。下架品項不列。</div>
     <div style="display:flex;gap:6px;margin-bottom:10px;">
       <input id="nyProdQ" value="${escHtml(_nyProdQ)}" placeholder="搜尋品名／編碼" onkeydown="if(event.key==='Enter'){_nyProdQ=this.value;renderNewYearAdmin();}" style="flex:1;padding:8px 10px;border:1.5px solid var(--admin-border);border-radius:8px;font-size:0.9rem;">
       <button class="export-btn" style="background:var(--teal);" onclick="_nyProdQ=document.getElementById('nyProdQ').value;renderNewYearAdmin()">搜尋</button>

@@ -842,7 +842,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b148'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b149'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
@@ -1238,7 +1238,7 @@ function toggleOrderDetail(id){
    年貨一律不自動進 ERP：後台排好日期、匯出 Excel 手動匯入 Ecount 後才改 confirmed。
 ════════════════════════════ */
 const NY_BATCHES=[
-  {key:'amb',name:'常溫',icon:'📦',sfx:'A'},
+  {key:'amb',name:'乾貨',icon:'📦',sfx:'A'},
   {key:'frz',name:'冷凍',icon:'❄️',sfx:'F'},
   {key:'eve',name:'冷藏＋堡體',icon:'🧧',sfx:'E'}
 ];
@@ -1446,6 +1446,20 @@ function nyInitSign(){
   cv.onpointerup=cv.onpointercancel=()=>{ drawing=false; };
 }
 function nyClearSign(){ const cv=document.getElementById('nySign'); if(!cv) return; cv.getContext('2d').clearRect(0,0,cv.width,cv.height); nyHasInk=false; }
+function nyMergeInto(arr,orders){
+  const y=nyYear();
+  orders.forEach(n=>{
+    const ex=arr.find(o=>o.customerId===n.customerId&&o.newYear&&String(o.newYear)===y&&o.nyBatch===n.nyBatch&&o.status==='nyhold'&&!o.erpSent);
+    if(!ex){ arr.push(JSON.parse(JSON.stringify(n))); return; }
+    n.items.forEach(it=>{ const e=(ex.items||[]).find(i=>i.code===it.code); if(e) e.qty=(Number(e.qty)||0)+(Number(it.qty)||0); else (ex.items=ex.items||[]).push({...it}); });
+    ex.total=ex.items.reduce((s,i)=>s+(Number(i.price)||0)*(Number(i.qty)||0),0);
+    const extra=n.note.replace(/^【年貨・[^】]*】\s*/,'');
+    if(extra) ex.note=(ex.note||'')+'｜追加：'+extra;
+    if(n.noReturn){ const codes=[...new Set([...((ex.noReturn&&ex.noReturn.codes)||[]),...n.noReturn.codes])]; ex.noReturn={...n.noReturn,codes}; }
+    ex.nyUpdatedAt=n.createdAt;
+  });
+  return arr;
+}
 async function nySubmit(){
   if(!nyOpen()){ alert('年貨訂購已截止，如需追加請聯絡橙沛。'); return; }
   const btn=document.getElementById('nySubmitBtn');
@@ -1488,13 +1502,17 @@ async function nySubmit(){
     if(sign&&codes.length) o.noReturn={...sign,codes};
     return o;
   });
-  const all=getOrders(); all.push(...orders); _CACHE.orders=all; localStorage.setItem('cp_orders',JSON.stringify(all));
+  // 每間店每一批只保留一張年貨單：同一批還沒匯進 ERP 的單，追加的品項直接併進去（數量相加）
+  const all=nyMergeInto(getOrders().slice(),orders); _CACHE.orders=all; localStorage.setItem('cp_orders',JSON.stringify(all));
   let ok=false;
   if(db){
     const ref=db.collection('cp_orders').doc(String(currentUser.id));
     const writeOnce=async()=>{
-      try{ await ref.update({data:firebase.firestore.FieldValue.arrayUnion(...orders)}); }
-      catch(ue){ if(ue.code==='not-found') await ref.set({data:orders}); else throw ue; }
+      await db.runTransaction(async tx=>{
+        const snap=await tx.get(ref);
+        const cloud=(snap.exists&&snap.data().data)||[];
+        tx.set(ref,{data:nyMergeInto(JSON.parse(JSON.stringify(cloud)),orders)});
+      });
     };
     await ensureAuth();
     try{ await writeOnce(); ok=true; }
