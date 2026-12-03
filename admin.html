@@ -655,7 +655,7 @@ async function initDB(){
 }
 
 /* ── ERP 送單（由公司電腦上的送單程式執行） ── */
-let _erpStatus=null;
+let _erpStatus=null, _erpPending=null;
 function startErpStatusListener(){
   db.collection('cp_data').doc('erp_status').onSnapshot(snap=>{
     _erpStatus=snap.exists?snap.data():null; renderErpStatus(); try{ stRenderIfActive(); }catch(e){}
@@ -669,6 +669,10 @@ function renderErpStatus(){
   const mode=st.mode==='test'?'（測試模式）':'';
   let html=(online?'🟢 送單電腦在線':'🔴 送單電腦離線（請確認公司筆電已開機、送單程式有在執行）')+mode;
   if(online&&st.ipOk===false) html+=`<br>⚠️ 固定 IP 未連線（目前 ${escHtml(st.ip||'查不到')}），程式會自動重撥，若一直沒恢復請到筆電檢查網路線和「HiNet固定IP」撥號`;
+  if(_erpPending&&st.ackRequestKey===_erpPending.id) _erpPending=null; // 送單電腦已收到
+  if(_erpPending) html+=_erpPending.timeout
+    ? '<br>⚠️ 按了「送進ERP」但送單電腦 90 秒內沒有回應。請到公司筆電點「停止送單程式」再點「背景執行」，重新啟動後再按一次。'
+    : '　📨 已送出請求，等送單電腦接收…';
   if(st.running) html+='　⏳ 送單中…';
   else if(st.finishedAt) html+=`　上次送單 ${escHtml(st.finishedAt.slice(5,16))}：${st.ok?'✅':'⚠️'} ${escHtml(st.message||'')}`;
   const issues=[...(st.failed||[]),...(st.skipped||[])];
@@ -683,8 +687,11 @@ async function requestErpSend(){
     if(!confirm('送單電腦目前看起來是離線的，按下去要等它開機後才會送。\n仍要送出請求嗎？')) return;
   } else if(!confirm('確定要把還沒送過的訂單送進 ERP 嗎？\n（已送過的不會重複送）')) return;
   try{
-    await db.collection('cp_data').doc('erp_request').set({requestedAt:Date.now(),by:getAdminRole()});
-    alert('已送出請求，送單電腦收到後就會開始送，結果會顯示在上方綠色狀態列。');
+    const id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+    await db.collection('cp_data').doc('erp_request').set({id,requestedAt:Date.now(),by:getAdminRole()});
+    _erpPending={id,at:Date.now()}; renderErpStatus();
+    // 90 秒內送單電腦沒有回應就提醒
+    setTimeout(()=>{ if(_erpPending&&_erpPending.id===id){ _erpPending.timeout=true; renderErpStatus(); } },90*1000);
   }catch(e){ alert('送出請求失敗，請重新整理後再試'); }
 }
 
