@@ -808,6 +808,8 @@ function renderWeeklyWarn(){
 function ambBlocked(d){
   const c=(_CACHE.config||{}).newYear||{}; const L=c.ambLastDeliv;
   if(!L||!d||d<=L) return false;
+  const ex=Array.isArray(c.ambExempt)?c.ambExempt:['FKS001']; // 不受乾貨停送限制的店（預設 FKS001 鳳山光華東店，只有週三配送）
+  if(currentUser&&ex.includes(String(currentUser.account||'').toUpperCase())) return false;
   if(c.ambResume&&d>=c.ambResume) return false;
   return true;
 }
@@ -840,7 +842,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b147'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b148'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
