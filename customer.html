@@ -160,6 +160,7 @@ body{font-family:-apple-system,'PingFang TC','Helvetica Neue',sans-serif;backgro
 .status-confirmed{background:var(--teal-bg);color:var(--teal);}
 .status-shipping{background:#E8F5E9;color:#2E7D32;}
 .status-done{background:var(--beige);color:var(--text2);}
+.status-nyhold{background:#FDECEA;color:#c62828;}
 .order-items-preview{font-size:0.8rem;color:var(--text2);margin-bottom:8px;line-height:1.5;}
 .order-total{font-weight:800;color:var(--teal);font-size:0.95rem;}
 
@@ -300,6 +301,14 @@ body{font-family:-apple-system,'PingFang TC','Helvetica Neue',sans-serif;backgro
     <div class="orders-body" id="ordersBody"></div>
   </div>
 
+  <!-- 🧧 年貨專區 -->
+  <div class="screen" id="screen-newyear" style="background:var(--beige);">
+    <div id="nyBody" style="flex:1;overflow-y:auto;"></div>
+    <div class="cart-bar" id="nyBar" style="display:none;">
+      <button class="go-btn" id="nyGoBtn" onclick="nyGoReview()" style="background:#c62828;" disabled>請先選擇年貨品項</button>
+    </div>
+  </div>
+
   <!-- 庫存頁 -->
   <div class="screen" id="screen-stock">
     <div class="search-bar">
@@ -334,6 +343,7 @@ body{font-family:-apple-system,'PingFang TC','Helvetica Neue',sans-serif;backgro
   <div class="tab" id="tab-catalog" onclick="goTab('catalog')"><span class="tab-label">商品</span></div>
   <div class="tab" id="tab-cart" onclick="goTab('cart')"><span class="tab-label">購物車</span><span class="tab-dot" id="tabDot">0</span></div>
   <div class="tab" id="tab-checkout" onclick="goTab('checkout')"><span class="tab-label">結帳</span></div>
+  <div class="tab" id="tab-newyear" onclick="goTab('newyear')" style="display:none"><span class="tab-label" style="color:#c62828;">🧧年貨</span><span class="tab-dot" id="nyDot" style="background:#c62828;color:#fff;">0</span></div>
   <div class="tab" id="tab-orders" onclick="goTab('orders')"><span class="tab-label">訂單</span></div>
 </div>
 
@@ -447,6 +457,7 @@ async function loadMyOrders(user){
     localStorage.setItem('cp_orders',JSON.stringify(_CACHE.orders));
     checkUnsyncedOrders();
     if(document.getElementById('screen-orders')?.classList.contains('active')) renderMyOrders();
+    if(document.getElementById('screen-newyear')?.classList.contains('active')&&nyView==='list') renderNewYear();
   }, err=>{
     console.warn('訂單監聽中斷，5 秒後重試:',err);
     setTimeout(listen,5000);
@@ -532,7 +543,7 @@ function logout() {
   document.getElementById('appHeader').style.display='none';
   document.getElementById('headerStripe').style.display='none';
   document.getElementById('tabBar').style.display='none';
-  ['catalog','cart','checkout','orders'].forEach(t=>{
+  ['catalog','cart','checkout','orders','newyear'].forEach(t=>{
     document.getElementById('screen-'+t).classList.remove('active');
   });
   document.getElementById('screen-login').classList.add('active');
@@ -772,7 +783,7 @@ function weekStart(ymdStr){
 function getWeeklyViolations(deliv){
   if(!deliv||!currentUser) return [];
   const wk=weekStart(deliv), prods=getProducts(), out=[];
-  const myOrders=getOrders().filter(o=>o.customerId===currentUser.id&&o.status!=='rejected'&&orderDeliv(o)&&weekStart(orderDeliv(o))===wk);
+  const myOrders=getOrders().filter(o=>o.customerId===currentUser.id&&o.status!=='rejected'&&!o.newYear&&orderDeliv(o)&&weekStart(orderDeliv(o))===wk);
   Object.values(cart).forEach(it=>{
     const p=prods.find(x=>x.code===it.code); const lim=p&&p.weeklyLimit>0?p.weeklyLimit:0;
     if(!lim) return;
@@ -811,7 +822,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b138'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b146'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
@@ -840,7 +851,7 @@ function getHabitAlerts(deliv){
   if(!deliv||!currentUser) return [];
   const DOW=['日','一','二','三','四','五','六'];
   const dow=new Date(deliv+'T00:00:00').getDay();
-  const mine=getOrders().filter(o=>o.customerId===currentUser.id&&o.status!=='rejected'&&orderDeliv(o));
+  const mine=getOrders().filter(o=>o.customerId===currentUser.id&&o.status!=='rejected'&&!o.newYear&&orderDeliv(o));
   // 過去同一個到貨星期幾的日期（不含這次），取最近 4 次
   const pastDates=[...new Set(mine.map(orderDeliv).filter(d=>d<deliv&&new Date(d+'T00:00:00').getDay()===dow))].sort().slice(-4);
   if(pastDates.length<3) return [];   // 資料太少不提醒
@@ -980,8 +991,8 @@ function resetOrder(){
 /* ════════════════════════════
    MY ORDERS
 ════════════════════════════ */
-const STATUS_LABEL={pending:'待確認',confirmed:'已確認',shipping:'出貨中',done:'已完成'};
-const STATUS_CLASS={pending:'status-pending',confirmed:'status-confirmed',shipping:'status-shipping',done:'status-done'};
+const STATUS_LABEL={pending:'待確認',confirmed:'已確認',shipping:'出貨中',done:'已完成',rejected:'已拒絕',nyhold:'年貨排定中'};
+const STATUS_CLASS={pending:'status-pending',confirmed:'status-confirmed',shipping:'status-shipping',done:'status-done',nyhold:'status-nyhold'};
 
 function renderMyOrders(){
   const orders=getOrders().filter(o=>o.customerId===currentUser.id).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
@@ -1004,7 +1015,7 @@ function renderMyOrders(){
     const totalHtml=showP?`<div style="margin-top:8px;text-align:right;font-size:0.88rem;font-weight:800;color:var(--teal);">合計 ${fmt(o.total)}</div>`:'';
     return `<div class="order-card" onclick="toggleOrderDetail('${o.id}')" style="cursor:pointer;">
       <div class="order-card-head">
-        <div><div class="order-no">${o.id}</div><div class="order-date">${o.createdAt.slice(0,10)}${o.deliveryDate?' · '+(o.pickup?'取貨':'到貨')+' '+delivLabel(o.deliveryDate):''}${o.pickup?' · 🚗 自取':''}</div></div>
+        <div><div class="order-no">${o.id}</div><div class="order-date">${o.newYear?'<span style="color:#c62828;font-weight:800;">🧧年貨'+(o.nyBatch?'・'+nyBatchInfo(o.nyBatch).name:'')+'</span> · ':''}${o.createdAt.slice(0,10)}${o.status==='nyhold'?' · 預計 '+nyRange(o.nyBatch):(o.deliveryDate?' · '+(o.pickup?'取貨':'到貨')+' '+delivLabel(o.deliveryDate):'')}${o.pickup?' · 🚗 自取':''}</div></div>
         <div style="display:flex;align-items:center;gap:8px;">
           <span class="order-status ${STATUS_CLASS[o.status]||'status-pending'}">${STATUS_LABEL[o.status]||o.status}</span>
           <span id="orderArrow-${o.id}" style="font-size:0.8rem;color:var(--text3);">▼</span>
@@ -1199,6 +1210,293 @@ function toggleOrderDetail(id){
 }
 
 /* ════════════════════════════
+   🧧 年貨專區
+   設定存在 cp_data/config.data.newYear（後台「年貨」分頁設定）
+   年貨單送出時狀態是 nyhold（年貨待排程），送單程式只送 pending，所以不會提早進 ERP；
+   後台排好到貨日、按「確定排程」才改成 pending。
+════════════════════════════ */
+const NY_BATCHES=[
+  {key:'amb',name:'常溫',icon:'📦',sfx:'A'},
+  {key:'frz',name:'冷凍',icon:'❄️',sfx:'F'},
+  {key:'eve',name:'冷藏＋堡體',icon:'🧧',sfx:'E'}
+];
+const NY_DEFAULT_NORETURN=['CR001','CR002','CN001','CN001D','CN002','CN002Y'];
+let nyCart={}, nyBatchSel='amb', nyView='list', nyHasInk=false, nyLastResult=null;
+function nyCfg(){ return (_CACHE.config||{}).newYear||null; }
+function nyActive(){ const c=nyCfg(); return !!(c&&c.active); }
+function nyOpen(){ const c=nyCfg(); if(!c||!c.active) return false; return !c.deadline||twDateStr()<=c.deadline; }
+function nyYear(){ const c=nyCfg(); return String((c&&c.year)||''); }
+function nyNoReturn(){ const c=nyCfg(); return (c&&Array.isArray(c.noReturn))?c.noReturn:NY_DEFAULT_NORETURN; }
+// 品項屬於哪一批：後台有手動指定就用指定的；否則 BB 開頭（堡體麵包）→除夕、冷凍→冷凍、冷藏→除夕、其他→常溫
+function nyBatchOf(p){
+  const o=((nyCfg()||{}).prodBatch||{})[p.code];
+  if(o) return o;
+  if(/^BB/.test(p.code)) return 'eve';
+  if(p.storage==='冷凍') return 'frz';
+  if(p.storage==='冷藏') return 'eve';
+  return 'amb';
+}
+function nyBatchInfo(key){ return NY_BATCHES.find(b=>b.key===key)||{key,name:key,icon:'',sfx:'X'}; }
+function nyRange(key){
+  const b=((nyCfg()||{}).batches||{})[key]||{};
+  if(!b.from) return '日期另行通知';
+  return (!b.to||b.to===b.from)?delivLabel(b.from):delivLabel(b.from)+' ～ '+delivLabel(b.to);
+}
+function nyProds(){
+  const allowed=currentUser&&currentUser.allowedProducts?new Set(currentUser.allowedProducts):null;
+  return getProducts().filter(p=>p.status!=='NO'&&(!allowed||allowed.has(p.code))&&nyBatchOf(p)!=='off');
+}
+function nyLoadCart(){ try{ nyCart=JSON.parse(localStorage.getItem('cp_nycart_'+currentUser.id)||'{}')||{}; }catch(e){ nyCart={}; } }
+function nySaveCart(){ if(currentUser) localStorage.setItem('cp_nycart_'+currentUser.id,JSON.stringify(nyCart)); }
+function nyMyOrders(){ const y=nyYear(); return currentUser?getOrders().filter(o=>o.customerId===currentUser.id&&o.newYear&&String(o.newYear)===y&&o.status!=='rejected'):[]; }
+function nyOrderedQty(){ const m={}; nyMyOrders().forEach(o=>(o.items||[]).forEach(i=>{ m[i.code]=(m[i.code]||0)+(Number(i.qty)||0); })); return m; }
+function nyUpdateTab(){
+  const t=document.getElementById('tab-newyear');
+  if(t) t.style.display=(currentUser&&nyActive())?'flex':'none';
+  const n=Object.keys(nyCart).length, d=document.getElementById('nyDot');
+  if(d){ d.textContent=n; d.classList.toggle('show',n>0); }
+  if(!nyActive()&&document.getElementById('screen-newyear')?.classList.contains('active')) goTab('catalog');
+}
+function nyStep(code){ const p=getProducts().find(x=>x.code===code); return (p&&p.step>1)?p.step:1; }
+function nySet(code,v){
+  const step=nyStep(code);
+  v=Math.max(0,parseInt(v)||0); v=Math.round(v/step)*step;
+  if(v>0) nyCart[code]=v; else delete nyCart[code];
+  nySaveCart();
+  const el=document.getElementById('nyq-'+code); if(el) el.value=v;
+  nyRenderChips(); nyRenderBar(); nyUpdateTab();
+}
+function nyAdj(code,d){ nySet(code,(nyCart[code]||0)+d*nyStep(code)); }
+
+function renderNewYear(){
+  const body=document.getElementById('nyBody');
+  if(!body) return;
+  const c=nyCfg();
+  if(!c||!c.active){ body.innerHTML='<div class="no-results">目前沒有開放年貨訂購</div>'; document.getElementById('nyBar').style.display='none'; return; }
+  if(nyView==='review'){ nyRenderReview(); return; }
+  if(nyView==='done'){ nyRenderDone(); return; }
+  const keepQ=document.getElementById('nySearch')?.value||'';
+  body.innerHTML=nyHeadHtml()+`
+    <div id="nyChipsWrap" style="position:sticky;top:0;z-index:5;background:var(--beige);padding:8px 13px 6px;">
+      <div id="nyChips" style="display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;"></div>
+      <div class="search-wrap" style="margin-top:8px;background:#fff;"><span style="font-size:1rem;flex-shrink:0">🔍</span><input type="search" id="nySearch" placeholder="搜尋年貨品項…" oninput="nyRenderList()" autocomplete="off"></div>
+    </div>
+    <div id="nyList" style="padding:4px 13px 16px;max-width:680px;margin:0 auto;"></div>`;
+  document.getElementById('nySearch').value=keepQ;
+  nyRenderChips(); nyRenderList(); nyRenderBar();
+}
+function nyHeadHtml(){
+  const c=nyCfg();
+  const closed=!nyOpen();
+  const mine=nyMyOrders();
+  const rows=NY_BATCHES.map(b=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed #f0d6d6;font-size:0.85rem;">
+      <span style="font-weight:700;">${b.icon} 年貨${b.name}配送</span><span style="font-weight:800;color:#b71c1c;white-space:nowrap;">${nyRange(b.key)}</span></div>`).join('');
+  let mineHtml='';
+  if(mine.length){
+    mineHtml=`<div style="margin-top:10px;padding:10px 12px;background:#FFF8E1;border-radius:10px;font-size:0.8rem;line-height:1.7;">
+      <div style="font-weight:800;color:#5D4037;margin-bottom:2px;">📋 我已送出的年貨單</div>
+      ${NY_BATCHES.map(b=>{
+        const os=mine.filter(o=>o.nyBatch===b.key); if(!os.length) return '';
+        const n=os.reduce((s,o)=>s+(o.items||[]).length,0);
+        const hold=os.some(o=>o.status==='nyhold');
+        const dates=[...new Set(os.filter(o=>o.status!=='nyhold').map(o=>o.deliveryDate).filter(Boolean))].sort();
+        return `<div>${b.icon} ${b.name}：${n} 項　${hold?'<span style="color:#c47f00;font-weight:700;">⏳ 到貨日排定中</span>':''}${dates.length?'<span style="color:var(--teal);font-weight:800;">✅ 到貨 '+dates.map(delivLabel).join('、')+'</span>':''}</div>`;
+      }).join('')}
+      <div style="color:var(--text3);font-size:0.72rem;">明細可到「訂單」頁查看；要修改已送出的年貨單請聯絡橙沛。</div>
+    </div>`;
+  }
+  return `<div style="margin:12px 13px 4px;max-width:654px;background:#fff;border-radius:14px;padding:14px 16px;box-shadow:0 2px 8px var(--shadow);border-top:5px solid #c62828;">
+    <div style="font-weight:800;color:#c62828;font-size:1.05rem;margin-bottom:6px;">🧧 ${escNy(c.title||'年貨訂購')}</div>
+    ${rows}
+    <div style="margin-top:6px;font-size:0.82rem;font-weight:800;color:#c62828;">⚠️ 除夕當天常溫商品暫停配送</div>
+    <div style="margin-top:4px;font-size:0.8rem;color:${closed?'#c62828':'var(--text2)'};font-weight:700;">${c.deadline?('📅 訂購截止：'+delivLabel(c.deadline)+(closed?'（已截止）':'')):''}</div>
+    ${c.note?`<div style="margin-top:6px;font-size:0.78rem;color:var(--text2);white-space:pre-wrap;line-height:1.6;">${escNy(c.note)}</div>`:''}
+    <div style="margin-top:6px;font-size:0.72rem;color:var(--text3);">實際到貨日由橙沛排定後，會顯示在這裡和「訂單」頁。</div>
+    ${mineHtml}
+  </div>`;
+}
+function escNy(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function nyRenderChips(){
+  const el=document.getElementById('nyChips'); if(!el) return;
+  const prods=getProducts();
+  el.innerHTML=NY_BATCHES.map(b=>{
+    const n=Object.keys(nyCart).filter(code=>{ const p=prods.find(x=>x.code===code); return p&&nyBatchOf(p)===b.key; }).length;
+    const on=b.key===nyBatchSel;
+    return `<span onclick="nyPickBatch('${b.key}')" style="flex-shrink:0;cursor:pointer;padding:7px 12px;border-radius:18px;font-size:0.8rem;font-weight:800;border:1.5px solid ${on?'#c62828':'#e8c9c9'};background:${on?'#c62828':'#fff'};color:${on?'#fff':'#b71c1c'};white-space:nowrap;">${b.icon} ${b.name}${n?` <span style="display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:${on?'#fff':'#c62828'};color:${on?'#c62828':'#fff'};font-size:0.7rem;text-align:center;">${n}</span>`:''}</span>`;
+  }).join('');
+}
+function nyPickBatch(k){
+  nyBatchSel=k; const s=document.getElementById('nySearch'); if(s) s.value='';
+  nyRenderChips(); nyRenderList();
+  const body=document.getElementById('nyBody'), w=document.getElementById('nyChipsWrap');
+  if(body&&w&&body.scrollTop>w.offsetTop) body.scrollTop=w.offsetTop;
+}
+function nyRenderList(){
+  const list=document.getElementById('nyList'); if(!list) return;
+  const q=(document.getElementById('nySearch')?.value||'').toLowerCase();
+  const nr=new Set(nyNoReturn()), ordered=nyOrderedQty(), showP=currentUser&&currentUser.showPrice, open=nyOpen();
+  const prods=nyProds().filter(p=>q?(p.name.toLowerCase().includes(q)||(p.spec||'').toLowerCase().includes(q)||p.code.toLowerCase().includes(q)):nyBatchOf(p)===nyBatchSel).sort((a,b)=>a.code.localeCompare(b.code));
+  if(!prods.length){ list.innerHTML='<div class="no-results">😕 找不到符合的品項</div>'; return; }
+  list.innerHTML=(q?'<div style="font-size:0.75rem;color:var(--text3);margin:4px 2px 8px;">搜尋結果（全部批次）</div>':`<div style="font-size:0.75rem;color:#b71c1c;margin:4px 2px 8px;font-weight:700;">${nyBatchInfo(nyBatchSel).icon} 這一批預計 ${nyRange(nyBatchSel)} 配送</div>`)+
+  prods.map(p=>{
+    const b=nyBatchInfo(nyBatchOf(p));
+    return `<div class="prod-card">
+      <div class="prod-info">
+        <div class="prod-name" style="white-space:normal;">${p.name}${nr.has(p.code)?'<span style="display:inline-block;font-size:0.62rem;font-weight:800;color:#fff;background:#c62828;border-radius:5px;padding:1px 5px;margin-left:6px;vertical-align:middle;">不退貨</span>':''}${p.status==='SOLDOUT'?'<span style="display:inline-block;font-size:0.62rem;font-weight:800;color:#c47f00;background:#FEF3DC;border:1px solid #F5A200;border-radius:5px;padding:1px 5px;margin-left:6px;vertical-align:middle;">目前售完・可預訂</span>':''}</div>
+        <div class="prod-spec">${p.spec||''} <span style="color:var(--text3);font-size:0.65rem;">· ${p.code}</span>${q?` <span style="font-size:0.65rem;color:#b71c1c;">${b.icon}${b.name}</span>`:''}</div>
+        ${ordered[p.code]?`<div style="font-size:0.7rem;color:var(--teal);margin-top:2px;">✅ 已送出 ${ordered[p.code]} ${p.unit||''}</div>`:''}
+        ${showP?`<div class="prod-price" style="margin-top:2px;">${fmt(p.price)}<span class="prod-unit">/ ${p.unit}</span></div>`:''}
+      </div>
+      <div class="prod-foot">${open?`
+        <div class="qty-row">
+          <button class="q-btn" onclick="nyAdj('${p.code}',-1)">−</button>
+          <input class="q-num" type="number" id="nyq-${p.code}" value="${nyCart[p.code]||0}" min="0" step="${p.step||1}" onchange="nySet('${p.code}',this.value)">
+          <button class="q-btn" onclick="nyAdj('${p.code}',1)">+</button>
+          ${p.step>1?`<span style="font-size:0.68rem;color:var(--text3);margin-left:2px;">×${p.step}</span>`:''}
+          <span class="prod-unit">/ ${p.unit}</span>
+        </div>`:'<span style="font-size:0.75rem;color:var(--text3);">已截止</span>'}
+      </div>
+    </div>`;
+  }).join('');
+}
+function nyRenderBar(){
+  const bar=document.getElementById('nyBar'); if(!bar) return;
+  if(!nyActive()||nyView!=='list'){ bar.style.display='none'; return; }
+  bar.style.display='block';
+  const n=Object.keys(nyCart).length, open=nyOpen();
+  const btn=document.getElementById('nyGoBtn');
+  btn.disabled=!open||!n;
+  btn.style.opacity=btn.disabled?'0.4':'1';
+  btn.textContent=!open?'年貨訂購已截止':(n?`檢視年貨單（${n} 項）→`:'請先選擇年貨品項');
+}
+function nyGoReview(){ if(!Object.keys(nyCart).length) return; nyView='review'; renderNewYear(); document.getElementById('nyBody').scrollTop=0; }
+function nyBack(){ nyView='list'; renderNewYear(); }
+function nyCartByBatch(){
+  const prods=getProducts(), out={};
+  Object.keys(nyCart).forEach(code=>{
+    const p=prods.find(x=>x.code===code); if(!p) return;
+    const k=nyBatchOf(p); (out[k]=out[k]||[]).push({code:p.code,name:p.name||'',spec:p.spec||'',unit:p.unit||'',price:Number(p.price)||0,qty:nyCart[code]});
+  });
+  return out;
+}
+function nyRenderReview(){
+  document.getElementById('nyBar').style.display='none';
+  const by=nyCartByBatch(), showP=currentUser&&currentUser.showPrice, nr=new Set(nyNoReturn());
+  const nrItems=Object.values(by).flat().filter(i=>nr.has(i.code));
+  let grand=0;
+  const sec=NY_BATCHES.filter(b=>by[b.key]&&by[b.key].length).map(b=>{
+    const its=by[b.key].sort((a,c)=>a.code.localeCompare(c.code)); const sub=its.reduce((s,i)=>s+i.price*i.qty,0); grand+=sub;
+    return `<div class="sec-label" style="color:#b71c1c;">${b.icon} 年貨${b.name}｜預計 ${nyRange(b.key)}</div>
+      <div class="summary-card">${its.map(i=>`<div class="summary-row"><span>${i.name} <span style="font-size:0.75rem;color:var(--text3);">[${i.code}]</span> × ${i.qty} ${i.unit}${nr.has(i.code)?' <span style="font-size:0.62rem;font-weight:800;color:#fff;background:#c62828;border-radius:5px;padding:1px 5px;">不退貨</span>':''}</span>${showP?`<span>${fmt(i.price*i.qty)}</span>`:''}</div>`).join('')}
+      ${showP?`<div class="summary-row" style="font-weight:800;color:var(--teal);"><span>小計</span><span>${fmt(sub)}</span></div>`:''}</div>`;
+  }).join('');
+  document.getElementById('nyBody').innerHTML=`<div style="padding:12px 13px calc(var(--tab-h) + var(--safe-bottom) + 24px);max-width:680px;margin:0 auto;">
+    <button onclick="nyBack()" style="background:#fff;border:1.5px solid var(--divider);border-radius:10px;padding:8px 14px;font-size:0.85rem;font-weight:700;color:var(--teal);cursor:pointer;">← 繼續挑選</button>
+    ${sec}
+    ${showP?`<div class="summary-card" style="margin-top:12px;"><div class="summary-total" style="border-radius:var(--radius);"><span>年貨合計</span><span>${fmt(grand)}</span></div></div>`:''}
+    <div class="form-card" style="margin-top:14px;padding:12px 14px;"><div style="font-size:0.8rem;font-weight:700;color:var(--teal);margin-bottom:6px;">備註</div><textarea id="nyNote" rows="2" placeholder="其他備註事項…" style="width:100%;border:1.5px solid #ddd;border-radius:8px;padding:8px;font-size:0.9rem;font-family:inherit;"></textarea></div>
+    ${nrItems.length?`<div style="margin-top:14px;background:#fff;border:2px solid #c62828;border-radius:14px;padding:14px;">
+      <div style="font-weight:800;color:#c62828;margin-bottom:6px;">✍️ 不退貨確認</div>
+      <div style="font-size:0.82rem;line-height:1.7;color:var(--text);">以下品項為年貨預訂，數量經門市確認後，<b>用不完不退貨</b>：</div>
+      <div style="font-size:0.85rem;font-weight:700;margin:6px 0 10px;line-height:1.8;">${nrItems.map(i=>`・${i.name} × ${i.qty} ${i.unit}`).join('<br>')}</div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:0.88rem;font-weight:700;margin-bottom:10px;cursor:pointer;"><input type="checkbox" id="nyAgree" style="width:20px;height:20px;accent-color:#c62828;"> 我已確認以上數量，用不完不退貨</label>
+      <input id="nySigner" placeholder="簽名人姓名" style="width:100%;padding:10px 12px;border:1.5px solid #ddd;border-radius:8px;font-size:0.95rem;margin-bottom:8px;">
+      <div style="font-size:0.75rem;color:var(--text3);margin-bottom:4px;">請在下方框內用手指簽名</div>
+      <canvas id="nySign" style="width:100%;height:140px;border:1.5px dashed #c62828;border-radius:10px;background:#fffdfd;touch-action:none;display:block;"></canvas>
+      <div style="text-align:right;margin-top:4px;"><button onclick="nyClearSign()" style="background:none;border:none;color:#c62828;font-size:0.8rem;font-weight:700;cursor:pointer;">清除簽名</button></div>
+    </div>`:''}
+    <div class="submit-wrap"><button class="submit-btn" id="nySubmitBtn" onclick="nySubmit()" style="background:#c62828;">🧧 確認送出年貨單</button></div>
+  </div>`;
+  if(nrItems.length) nyInitSign();
+}
+function nyInitSign(){
+  const cv=document.getElementById('nySign'); if(!cv) return;
+  nyHasInk=false;
+  const r=cv.getBoundingClientRect(); cv.width=Math.round(r.width)||300; cv.height=140;
+  const ctx=cv.getContext('2d'); ctx.lineWidth=2.6; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.strokeStyle='#111';
+  let drawing=false;
+  const pos=e=>{ const b=cv.getBoundingClientRect(); return [(e.clientX-b.left)*cv.width/b.width,(e.clientY-b.top)*cv.height/b.height]; };
+  cv.onpointerdown=e=>{ drawing=true; cv.setPointerCapture(e.pointerId); const [x,y]=pos(e); ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x+0.1,y+0.1); ctx.stroke(); nyHasInk=true; e.preventDefault(); };
+  cv.onpointermove=e=>{ if(!drawing) return; const [x,y]=pos(e); ctx.lineTo(x,y); ctx.stroke(); e.preventDefault(); };
+  cv.onpointerup=cv.onpointercancel=()=>{ drawing=false; };
+}
+function nyClearSign(){ const cv=document.getElementById('nySign'); if(!cv) return; cv.getContext('2d').clearRect(0,0,cv.width,cv.height); nyHasInk=false; }
+async function nySubmit(){
+  if(!nyOpen()){ alert('年貨訂購已截止，如需追加請聯絡橙沛。'); return; }
+  const btn=document.getElementById('nySubmitBtn');
+  if(!(await isLatestVersion())){
+    if(confirm('訂貨 App 有新版本，需要先更新才能送出。\n已選的年貨品項會保留。\n\n按「確定」立即更新。')) forceUpdateApp(true);
+    return;
+  }
+  // 下架、或已不開放年貨的品項先移除
+  const avail=new Set(nyProds().map(p=>p.code)), removed=[];
+  Object.keys(nyCart).forEach(code=>{ if(!avail.has(code)){ const p=getProducts().find(x=>x.code===code); removed.push(p?p.name:code); delete nyCart[code]; } });
+  if(removed.length){ nySaveCart(); alert('以下品項目前無法訂購，已移除，請確認後再送出：\n'+removed.join('\n')); nyView=Object.keys(nyCart).length?'review':'list'; renderNewYear(); return; }
+  const by=nyCartByBatch();
+  if(!Object.keys(by).length){ alert('還沒有選年貨品項'); return; }
+  const nr=new Set(nyNoReturn());
+  const hasNr=Object.values(by).flat().some(i=>nr.has(i.code));
+  let sign=null;
+  if(hasNr){
+    if(!document.getElementById('nyAgree')?.checked){ alert('請勾選「我已確認以上數量，用不完不退貨」'); return; }
+    const signer=(document.getElementById('nySigner')?.value||'').trim();
+    if(!signer){ alert('請填寫簽名人姓名'); return; }
+    if(!nyHasInk){ alert('請在簽名框內簽名'); return; }
+    sign={signer, img:document.getElementById('nySign').toDataURL('image/png'), at:twISOString(), text:'已確認數量，用不完不退貨'};
+  }
+  if(btn){ btn.disabled=true; btn.textContent='送出中…'; }
+  const c=nyCfg()||{}, y=nyYear(), note=(document.getElementById('nyNote')?.value||'').trim();
+  const _d=twNow(),_pad=n=>String(n).padStart(2,'0');
+  const _custSuffix=(currentUser.account||currentUser.id||'').toString().replace(/[^a-zA-Z0-9一-鿿]/g,'').slice(0,6)||'cust';
+  const no=`${_d.getFullYear()}${_pad(_d.getMonth()+1)}${_pad(_d.getDate())}-${_pad(_d.getHours())}${_pad(_d.getMinutes())}${_pad(_d.getSeconds())}-${_custSuffix}`;
+  const now=twISOString();
+  const orders=NY_BATCHES.filter(b=>by[b.key]&&by[b.key].length).map(b=>{
+    const its=by[b.key];
+    const o={
+      id:no+'-NY'+b.sfx, customerId:currentUser.id, customerAccount:currentUser.account||'',
+      customerName:currentUser.name||'', customerCompany:currentUser.company||'', customerPhone:currentUser.phone||'',
+      items:its, total:its.reduce((s,i)=>s+i.price*i.qty,0),
+      note:'【年貨・'+b.name+'】'+(note?' '+note:''), status:'nyhold', createdAt:now,
+      newYear:y, nyBatch:b.key, deliveryDate:(((c.batches||{})[b.key]||{}).from)||''
+    };
+    const codes=its.filter(i=>nr.has(i.code)).map(i=>i.code);
+    if(sign&&codes.length) o.noReturn={...sign,codes};
+    return o;
+  });
+  const all=getOrders(); all.push(...orders); _CACHE.orders=all; localStorage.setItem('cp_orders',JSON.stringify(all));
+  let ok=false;
+  if(db){
+    const ref=db.collection('cp_orders').doc(String(currentUser.id));
+    const writeOnce=async()=>{
+      try{ await ref.update({data:firebase.firestore.FieldValue.arrayUnion(...orders)}); }
+      catch(ue){ if(ue.code==='not-found') await ref.set({data:orders}); else throw ue; }
+    };
+    await ensureAuth();
+    try{ await writeOnce(); ok=true; }
+    catch(e){ console.warn('年貨單寫入失敗，重新登入再試:',e); try{ await ensureAuth(true); await writeOnce(); ok=true; }catch(e2){ console.warn('年貨單第二次寫入失敗:',e2); } }
+  }
+  callFn('notifyAdmin',{customerName:currentUser.name,customerCompany:(currentUser.company||'')+'（年貨）'});
+  nyCart={}; nySaveCart(); nyUpdateTab();
+  nyLastResult={ok,no,batches:orders.map(o=>o.nyBatch),count:orders.reduce((s,o)=>s+o.items.length,0)};
+  nyView='done'; renderNewYear();
+}
+function nyRenderDone(){
+  document.getElementById('nyBar').style.display='none';
+  const r=nyLastResult||{batches:[]};
+  document.getElementById('nyBody').innerHTML=`<div style="padding:30px 20px calc(var(--tab-h) + var(--safe-bottom) + 24px);text-align:center;max-width:520px;margin:0 auto;">
+    <div style="font-size:3rem;">🧧</div>
+    <div style="font-size:1.2rem;font-weight:800;color:#c62828;margin:6px 0;">年貨單已送出！</div>
+    <div style="font-size:0.82rem;color:var(--text2);margin-bottom:12px;">編號：${r.no||''}　共 ${r.count||0} 項</div>
+    <div style="background:#fff;border-radius:12px;padding:12px 14px;text-align:left;font-size:0.85rem;line-height:1.9;box-shadow:0 2px 8px var(--shadow);">
+      ${r.batches.map(k=>{const b=nyBatchInfo(k);return `<div>${b.icon} 年貨${b.name}：預計 <b>${nyRange(k)}</b></div>`;}).join('')}
+      <div style="font-size:0.75rem;color:var(--text3);margin-top:4px;">實際到貨日排定後，會顯示在年貨頁和「訂單」頁。</div>
+    </div>
+    ${r.ok===false?'<div style="margin:12px 0;padding:12px 14px;background:#FFF3E0;border:1.5px solid #F5A200;border-radius:10px;font-size:0.82rem;color:#c47f00;line-height:1.6;">⚠️ 網路不穩，年貨單可能未傳送成功。<br>請截圖保存，並聯絡橙沛確認是否有收到。</div>':''}
+    <button class="success-again" style="margin-top:16px;" onclick="nyView='list';renderNewYear();">回年貨頁</button>
+  </div>`;
+}
+
+/* ════════════════════════════
    SYNC & TABS
 ════════════════════════════ */
 function syncAll(){
@@ -1233,7 +1531,8 @@ applyFontSize();
 function goTab(tab){
   // 離開結帳頁、或購物車有新品項時，把上一張的「送出成功」畫面收起來
   if(tab!=='checkout'||Object.keys(cart).length) restoreOrderForm();
-  ['catalog','cart','checkout','stock','orders'].forEach(t=>{
+  if(tab==='newyear'&&!nyActive()) tab='catalog';
+  ['catalog','cart','checkout','stock','newyear','orders'].forEach(t=>{
     document.getElementById('screen-'+t).classList.toggle('active',t===tab);
     const tabEl=document.getElementById('tab-'+t);
     if(tabEl) tabEl.classList.toggle('active',t===tab);
@@ -1241,6 +1540,7 @@ function goTab(tab){
   if(tab==='catalog') renderProducts(); // 商品卡數字跟購物車同步
   if(tab==='orders'){ renderMyOrders(); checkUnsyncedOrders(); }
   if(tab==='stock') renderStock();
+  if(tab==='newyear'){ if(nyView==='done') nyView='list'; renderNewYear(); }
 }
 
 function initApp(){
@@ -1249,6 +1549,7 @@ function initApp(){
     try{ cart=JSON.parse(localStorage.getItem('cp_cart_'+currentUser.id)||'{}'); }catch(e){ cart={}; }
   }
   initCats(); pruneUnavailableCart(); renderProducts(); syncAll();
+  if(currentUser){ nyLoadCart(); nyView='list'; nyUpdateTab(); }
 }
 
 /* ── FCM 推播 ── */
@@ -1306,7 +1607,7 @@ setInterval(()=>{ if(currentUser) ensureAuth().then(ok=>{ if(ok) autoRecoverOrde
       if(!snap.exists||!snap.data().data) return;
       _CACHE.products=snap.data().data;
       localStorage.setItem('cp_products',JSON.stringify(_CACHE.products));
-      if(currentUser){ const r=pruneUnavailableCart(); renderProducts(); if(r.length) alert('以下品項已下架或售完，已從購物車移除：\n'+r.join('\n')); }
+      if(currentUser){ const r=pruneUnavailableCart(); renderProducts(); if(r.length) alert('以下品項已下架或售完，已從購物車移除：\n'+r.join('\n')); if(document.getElementById('screen-newyear')?.classList.contains('active')&&nyView==='list') nyRenderList(); }
     });
     db.collection('cp_data').doc('customers').onSnapshot(snap=>{
       if(!snap.exists||!snap.data().data) return;
@@ -1324,6 +1625,7 @@ setInterval(()=>{ if(currentUser) ensureAuth().then(ok=>{ if(ok) autoRecoverOrde
       if(cfg.orderTimeFrom) localStorage.setItem('cp_order_time_from',cfg.orderTimeFrom);
       if(cfg.orderTimeTo)   localStorage.setItem('cp_order_time_to',cfg.orderTimeTo);
       if(currentUser) renderCart(); // 颱風模式切換時即時更新「去結帳」按鈕
+      if(currentUser){ nyUpdateTab(); if(document.getElementById('screen-newyear')?.classList.contains('active')&&nyView==='list') renderNewYear(); }
     });
   }
   const saved=sessionStorage.getItem('cp_user');
