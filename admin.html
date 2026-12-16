@@ -2625,12 +2625,12 @@ function nyPrintSigns(onlyStore){
   if(!signed.length) return alert('還沒有不退貨簽名');
   const by={}; signed.forEach(o=>{ (by[nyStoreKey(o)]=by[nyStoreKey(o)]||[]).push(o); });
   const pages=Object.values(by).map(os=>{
-    const items=os.flatMap(o=>(o.items||[]).filter(i=>(o.noReturn.codes||[]).includes(i.code)).map(i=>({...i,batch:nyBatchInfo(o.nyBatch).name,date:o.deliveryDate,hold:o.status==='nyhold'})));
+    const items=os.flatMap(o=>(o.items||[]).filter(i=>(o.noReturn.codes||[]).includes(i.code)).map(i=>({...i,batch:nyBatchInfo(o.nyBatch).name,date:o.deliveryDate,hold:o.status==='nyhold'&&!o.nyDateSet,pickup:!!o.pickup}))).sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.code).localeCompare(String(b.code)));
     const signs=[]; os.forEach(o=>{ if(!signs.some(s=>s.img===o.noReturn.img)) signs.push(o.noReturn); });
     return `<div class="pg"><h2>橙沛食品　${escHtml(c.title)}　不退貨確認單</h2>
       <p>門市：<b>${escHtml(nyStoreName(os[0]))}</b></p>
       <table><tr><th>品項</th><th>規格</th><th>數量</th><th>批次</th><th>到貨日</th></tr>
-      ${items.map(i=>`<tr><td>${escHtml(i.name)}（${escHtml(i.code)}）</td><td>${escHtml(i.spec||'')}</td><td>${Number(i.qty)||0} ${escHtml(i.unit||'')}</td><td>${escHtml(i.batch)}</td><td>${nyMD(i.date)}${i.hold?'（預計）':''}</td></tr>`).join('')}</table>
+      ${items.map(i=>`<tr><td>${escHtml(i.name)}（${escHtml(i.code)}）</td><td>${escHtml(i.spec||'')}</td><td>${Number(i.qty)||0} ${escHtml(i.unit||'')}</td><td>${escHtml(i.batch)}</td><td>${nyMD(i.date)}${i.hold?'（預計）':''}${i.pickup?' 🚗自取':''}</td></tr>`).join('')}</table>
       <p style="margin-top:14px;">本門市已確認以上年貨數量，<b>用不完不退貨</b>。</p>
       ${signs.map(s=>`<div class="sg"><div>簽名人：${escHtml(s.signer||'')}　時間：${escHtml((s.at||'').replace('T',' ').slice(0,16))}</div><img src="${s.img}"></div>`).join('')}
     </div>`;
