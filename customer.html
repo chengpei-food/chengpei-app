@@ -842,7 +842,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b157'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b158'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
@@ -1278,7 +1278,8 @@ function nyNoReturn(){ const c=nyCfg(); return (c&&Array.isArray(c.noReturn))?c.
 function nyBatchOf(p){
   if(nyIsPre(p.code)) return 'pre';
   const o=((nyCfg()||{}).prodBatch||{})[p.code];
-  let k=o||(/^BB/.test(p.code)?'eve':p.storage==='冷凍'?'frz':p.storage==='冷藏'?'eve':'amb');
+  if(o) return o; // 後台手動分批的品項照指定的批次（例：效期短的常溫蔬果放最後兩天送），不受乾貨停送限制
+  let k=/^BB/.test(p.code)?'eve':p.storage==='冷凍'?'frz':p.storage==='冷藏'?'eve':'amb';
   // 常溫品項只送到乾貨最後配送日（2/1）：被分到之後才送的批次，改跟乾貨一起送（鳳山等例外店不改）
   if(k!=='amb'&&k!=='off'&&p.storage!=='冷凍'&&p.storage!=='冷藏'){
     const b=((nyCfg()||{}).batches||{})[k]||{};

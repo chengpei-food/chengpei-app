@@ -2167,7 +2167,7 @@ const NY_DEFAULT={active:false,year:'2027',title:'2027 年貨訂購',deadline:'2
 // 春節乾貨停送：到貨日在 ambLastDeliv 之後、ambResume（開工日）之前，常溫品項只能自取
 function nyAmbExempt(){ const c=nyCfgOrDefault(); return Array.isArray(c.ambExempt)?c.ambExempt:['FKS001']; }
 function nyAmbBlocked(d,acct){ const c=nyCfgOrDefault(); const L=c.ambLastDeliv; if(!L||!d||d<=L) return false; if(c.ambResume&&d>=c.ambResume) return false; if(acct&&nyAmbExempt().includes(String(acct).toUpperCase())) return false; return true; }
-function nyAmbItems(orders){ const prods=getProducts(); const out=[]; orders.forEach(o=>(o.items||[]).forEach(i=>{ const p=prods.find(x=>x.code===i.code)||i; if(p.storage!=='冷凍'&&p.storage!=='冷藏') out.push(i.name); })); return [...new Set(out)]; }
+function nyAmbItems(orders){ const prods=getProducts(), pb=(nyCfg()||{}).prodBatch||{}; const out=[]; orders.forEach(o=>(o.items||[]).forEach(i=>{ const p=prods.find(x=>x.code===i.code)||i; if(o.newYear&&pb[i.code]&&pb[i.code]!=='amb') return; /* 手動分批到後面批次的常溫品不限制 */ if(p.storage!=='冷凍'&&p.storage!=='冷藏') out.push(i.name); })); return [...new Set(out)]; }
 // 年貨的常溫品項也只送到乾貨最後配送日（例外店除外）：排到之後的日期直接擋下
 function nyAmbWarnOk(orders,d){ if(!nyAmbBlocked(d)) return true; orders=orders.filter(o=>!nyAmbExempt().includes(String(o.customerAccount||'').toUpperCase())); const it=nyAmbItems(orders); if(!it.length) return true; const c=nyCfgOrDefault();
   alert(`🚫 不能排 ${nyMD(d)}：常溫商品只送到 ${nyMD(c.ambLastDeliv)}（鳳山等例外店除外），這幾項是常溫：\n${it.slice(0,10).join('、')}${it.length>10?'…':''}\n\n請改排 ${nyMD(c.ambLastDeliv)} 以前。`); return false; }
@@ -2543,7 +2543,7 @@ function nyProdHtml(){
   const ALL=[...NY_BATCHES,{key:'pre',name:'鮮奶・麵・豆漿預定（在 🥛預定單 設定）',icon:'🥛'},{key:'off',name:'不開放年貨',icon:'🚫'}];
   const groups=ALL.map(b=>({b,ps:prods.filter(p=>nyBatchOf(p,_nyProdDraft)===b.key)}));
   const changed=JSON.stringify(_nyProdDraft)!==JSON.stringify(c.prodBatch||{});
-  return `<div style="font-size:0.78rem;color:#c62828;line-height:1.7;margin-bottom:4px;">⚠️ 常溫品項如果分到乾貨最後配送日（${nyMD(c.ambLastDeliv)||'未設定'}）之後才送的批次，客戶 App 會自動改成跟📦乾貨一起送（鳳山等例外店除外）。</div><div style="font-size:0.78rem;color:var(--text2);line-height:1.7;margin-bottom:8px;">自動分批：常溫→📦乾貨、冷凍→❄️冷凍、冷藏＋BB 開頭麵包（堡體）→🧧冷藏＋堡體。下面可個別改，改過的標 🔧（改完記得按儲存）。下架品項不列。</div>
+  return `<div style="font-size:0.78rem;color:#c62828;line-height:1.7;margin-bottom:4px;">⚠️ 手動改過批次的品項（🔧）照你指定的批次送，<b>不受「常溫只送到 ${nyMD(nyCfgOrDefault().ambLastDeliv)||'2/1'}」限制</b>；效期短的常溫品（例：洋蔥）可以改到 🧧冷藏＋堡體。</div><div style="font-size:0.78rem;color:var(--text2);line-height:1.7;margin-bottom:8px;">自動分批：常溫→📦乾貨、冷凍→❄️冷凍、冷藏＋BB 開頭麵包（堡體）→🧧冷藏＋堡體。下面可個別改，改過的標 🔧（改完記得按儲存）。下架品項不列。</div>
     <div style="display:flex;gap:6px;margin-bottom:10px;">
       <input id="nyProdQ" value="${escHtml(_nyProdQ)}" placeholder="搜尋品名／編碼" onkeydown="if(event.key==='Enter'){_nyProdQ=this.value;renderNewYearAdmin();}" style="flex:1;padding:8px 10px;border:1.5px solid var(--admin-border);border-radius:8px;font-size:0.9rem;">
       <button class="export-btn" style="background:var(--teal);" onclick="_nyProdQ=document.getElementById('nyProdQ').value;renderNewYearAdmin()">搜尋</button>
