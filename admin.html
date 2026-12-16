@@ -2262,8 +2262,9 @@ function nySumHtml(){
 /* ── 排程 ── */
 function nyStoreGroups(k){
   const g={};
-  nyOrders().filter(o=>o.nyBatch===k).forEach(o=>{
-    const sk=nyStoreKey(o); const r=g[sk]||(g[sk]={key:sk,name:nyStoreName(o),orders:[],qty:0,items:new Set(),sign:false});
+  const y=String(nyCfgOrDefault().year||'');
+  getOrders().filter(o=>o.newYear&&String(o.newYear)===y&&o.status!=='rejected'&&o.nyBatch===k).forEach(o=>{ // 含🧪測試帳號（排程可以測，匯出 ERP 會排除）
+    const sk=nyStoreKey(o); const r=g[sk]||(g[sk]={key:sk,name:nyStoreName(o),orders:[],qty:0,items:new Set(),sign:false,test:nyIsTestStore(o)});
     r.orders.push(o); (o.items||[]).forEach(i=>{ r.qty+=Number(i.qty)||0; r.items.add(i.code); }); if(o.noReturn) r.sign=true;
   });
   return Object.values(g).sort((a,b)=>a.name.localeCompare(b.name));
@@ -2290,7 +2291,7 @@ function nySchHtml(){
     ${load[d].other?`<div style="color:#c62828;">＋其他批年貨 ${load[d].other} 店</div>`:''}${load[d].reg?`<div style="color:#5b6bbf;">＋一般單 ${load[d].reg} 店</div>`:''}
     <div style="color:var(--text2);">${Object.entries(load[d].drivers).map(([n,c])=>escHtml(n)+' '+c).join('<br>')||'—'}</div></div>`).join('')}</div>`;
   const opt=sel=>`${sel?'':'<option value="">選擇日期</option>'}${dates.map(d=>`<option value="${d}" ${d===sel?'selected':''}>${nyMD(d)}</option>`).join('')}${sel&&!dates.includes(sel)?`<option value="${sel}" selected>${nyMD(sel)}（範圍外）</option>`:''}`;
-  const holdN=groups.filter(g=>g.orders.some(o=>o.status==='nyhold')).length;
+  const holdN=groups.filter(g=>!g.test&&g.orders.some(o=>o.status==='nyhold')).length;
   const holdDates=[...new Set(groups.filter(g=>g.orders.some(o=>o.status==='nyhold')).map(g=>g.orders[0].deliveryDate).filter(Boolean))].sort();
   const tdc='padding:7px 6px;border-bottom:1px solid var(--admin-border);';
   const rows=groups.map(g=>{
@@ -2302,7 +2303,7 @@ function nySchHtml(){
     const days=[...new Set(((c&&c.orderDays)||[]).map(x=>'日一二三四五六'[(x>=5||x===0)?1:x+1]))];
     const sk=g.key.replace(/'/g,'');
     return `<tr>
-      <td style="${tdc}font-size:0.8rem;"><b>${escHtml(g.name)}</b>${g.sign?` <span title="有不退貨簽名，點一下列印" style="cursor:pointer;" onclick="nyPrintSigns('${sk}')">✍️</span>`:''}<div style="font-size:0.7rem;color:var(--text3);">${g.items.size} 項・${g.qty} 件${days.length?'・平常到貨週'+days.join(''):''}</div></td>
+      <td style="${tdc}font-size:0.8rem;${g.test?'background:#FFF8E1;':''}">${g.test?'🧪 ':''}<b>${escHtml(g.name)}</b>${g.test?' <span style="font-size:0.66rem;color:#9c6700;">測試（不匯 ERP）</span>':''}${g.sign?` <span title="有不退貨簽名，點一下列印" style="cursor:pointer;" onclick="nyPrintSigns('${sk}')">✍️</span>`:''}<div style="font-size:0.7rem;color:var(--text3);">${g.items.size} 項・${g.qty} 件${days.length?'・平常到貨週'+days.join(''):''}</div></td>
       <td style="${tdc}"><input type="date" value="${d}" ${sent?'disabled':''} onchange="nySetDate('${k}','${sk}',this.value)" style="padding:5px 6px;border:1.5px solid ${d&&!dates.includes(d)?'#F5A200':'var(--admin-border)'};border-radius:8px;font-size:0.82rem;background:#fff;">${d?`<div style="font-size:0.68rem;color:var(--text3);">${nyMD(d)}${dates.includes(d)?'':'・範圍外'}</div>`:''}${d&&nyHolClosed(g.key,d)?'<div style="font-size:0.68rem;color:#c62828;font-weight:800;">🗓️ 這天店休</div>':''}${d&&nyAmbBlocked(d,g.orders[0].customerAccount)&&nyAmbItems(g.orders).length?'<div style="font-size:0.68rem;color:#c62828;font-weight:800;">🚫 有乾貨・只能自取</div>':''}</td>
       <td style="${tdc}font-size:0.78rem;">${escHtml(d?nyDriver(g,d):'—')}</td>
       <td style="${tdc}font-size:0.74rem;white-space:nowrap;">${sent?'<span style="color:#2e7d32;font-weight:800;">已進ERP</span>':!hold?'<span style="color:#c47f00;font-weight:800;">'+escHtml(STATUS_LABEL[g.orders[0].status]||g.orders[0].status)+'</span>':dateSet?'<span style="color:#00796b;font-weight:800;">已排日期</span>':'<span style="color:#c62828;font-weight:800;">待排程</span>'}</td>
@@ -2385,6 +2386,8 @@ let _nyPreDraft=null;
 function nyPreSaved(){ const p=(nyCfg()||{}).pre; return p&&Array.isArray(p.dates)&&p.dates.length?p:null; }
 function nyPreCfgA(){ const p=nyPreSaved()||NY_PRE_DEFAULT; return {codes:p.codes||[],deadline:p.deadline||'',note:p.note||'',dates:(p.dates||[]).slice().sort((a,b)=>a.date.localeCompare(b.date))}; }
 function nyPreOrders(date){ return nyOrders().filter(o=>o.nyBatch==='pre'&&(!date||(o.nyPreDate||o.deliveryDate)===date)); }
+// 含🧪測試帳號（只用來顯示，不算總量、不匯出 ERP）
+function nyPreOrdersWithTest(date){ const y=String(nyCfgOrDefault().year||''); return getOrders().filter(o=>o.newYear&&String(o.newYear)===y&&o.status!=='rejected'&&o.nyBatch==='pre'&&(!date||(o.nyPreDate||o.deliveryDate)===date)); }
 function nyPreHtml(){
   const saved=nyPreSaved(), pc=nyPreCfgA(), prods=getProducts();
   if(!_nyPreDraft) _nyPreDraft=JSON.parse(JSON.stringify(pc));
@@ -2428,14 +2431,16 @@ function nyPreHtml(){
     </table></div>`;
   // 每個日期：門市明細
   const perDate=pc.dates.map(d=>{
-    const list=nyPreOrders(d.date).slice().sort((a,b)=>nyStoreName(a).localeCompare(nyStoreName(b)));
-    const hold=list.filter(o=>o.status==='nyhold'&&!o.erpSent).length;
-    return `<div class="sec-title">${nyMD(d.date)} ${escHtml(d.label||'')} ${d.mode==='自取'?'🚗 自取':'🚚 配送'}（${list.length} 店）
-        ${list.length?`<button class="export-btn" style="background:#2e7d32;padding:4px 10px;margin-left:8px;font-size:0.72rem;" onclick="nyPreExportErp('${d.date}')">📥 匯出 ERP（${hold} 張未進）</button>`:''}</div>
+    const list=nyPreOrdersWithTest(d.date).slice().sort((a,b)=>nyStoreName(a).localeCompare(nyStoreName(b)));
+    const real=list.filter(o=>!nyIsTestStore(o));
+    const hold=real.filter(o=>o.status==='nyhold'&&!o.erpSent).length;
+    return `<div class="sec-title" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">${nyMD(d.date)} ${escHtml(d.label||'')} ${d.mode==='自取'?'🚗 自取':'🚚 配送'}（${real.length} 店${list.length>real.length?'＋🧪測試 '+(list.length-real.length):''}）
+        <button class="export-btn" style="background:${hold?'#2e7d32':'#bbb'};padding:4px 10px;font-size:0.72rem;" ${hold?'':'disabled'} onclick="nyPreExportErp('${d.date}')">📥 匯出 ERP（${hold} 張未進）</button></div>
       ${list.length?`<div style="overflow-x:auto;"><table style="border-collapse:collapse;background:#fff;min-width:100%;">
         <tr><th style="${th}text-align:left;">門市</th>${pc.codes.map(c=>`<th style="${th}">${escHtml(pn(c))}</th>`).join('')}<th style="${th}">狀態</th></tr>
         ${list.map(o=>{ const q={}; (o.items||[]).forEach(i=>q[i.code]=(q[i.code]||0)+(Number(i.qty)||0)); const sent=o.erpSent||o.status==='confirmed';
-          return `<tr><td style="${td}text-align:left;white-space:nowrap;">${escHtml(nyStoreName(o))}${o.noReturn?' ✍️':''}</td>${pc.codes.map(c=>`<td style="${td}">${q[c]||''}</td>`).join('')}<td style="${td}font-size:0.7rem;font-weight:800;color:${sent?'#2e7d32':'#c62828'};">${sent?'已進ERP':'未進ERP'}</td></tr>`; }).join('')}
+          const tst=nyIsTestStore(o);
+          return `<tr style="${tst?'background:#FFF8E1;':''}"><td style="${td}text-align:left;white-space:nowrap;">${tst?'🧪 ':''}${escHtml(nyStoreName(o))}${o.noReturn?' ✍️':''}${tst?' <span style="font-size:0.66rem;color:#9c6700;">測試（不算總量、不匯 ERP）</span>':''}</td>${pc.codes.map(c=>`<td style="${td}">${q[c]||''}</td>`).join('')}<td style="${td}font-size:0.7rem;font-weight:800;color:${sent?'#2e7d32':'#c62828'};">${sent?'已進ERP':'未進ERP'}</td></tr>`; }).join('')}
       </table></div>`:'<div style="font-size:0.78rem;color:var(--text3);padding:4px;">還沒有店預定</div>'}`;
   }).join('');
   return setHtml+`<div style="display:flex;gap:6px;margin-bottom:8px;"><button class="export-btn" style="background:var(--teal);" onclick="nyPreExportSum()">📥 匯出預定總表 Excel</button></div>`+sumTable+perDate+
