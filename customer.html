@@ -846,7 +846,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b164'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b165'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
@@ -1475,7 +1475,10 @@ function nyHeadHtml(){
     ${c.pickStopFrom?`<div style="margin-top:4px;font-size:0.82rem;font-weight:800;color:#c62828;">🚗 ${delivLabel(c.pickStopFrom)}${lunarLabel(c.pickStopFrom)}${c.pickStopTo&&c.pickStopTo!==c.pickStopFrom?'～'+delivLabel(c.pickStopTo):''} 暫停自取${lunarLabel(c.pickStopFrom)==='除夕'?'（除夕整天不能自取）':''}</div>`:''}
     ${nyPreOn()?nyPreCfg().dates.filter(d=>d.mode==='自取').map(d=>`<div style="margin-top:4px;font-size:0.82rem;font-weight:800;color:#9c6700;">🥛 預定單 ${delivLabel(d.date)} 自取${d.label?'：'+escNy(d.label):''}</div>`).join(''):''}
     ${nyDeadlineHtml()}
-    ${c.note?`<div style="margin-top:6px;font-size:0.78rem;color:var(--text2);white-space:pre-wrap;line-height:1.6;">${escNy(c.note)}</div>`:''}
+    ${c.note?`<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#FFF8E1;border:1.5px solid #F5A200;">
+      <div style="font-size:0.78rem;font-weight:800;color:#9c6700;margin-bottom:4px;">📌 注意事項</div>
+      ${c.note.split(/\n+/).map(t=>t.trim()).filter(Boolean).map(t=>`<div style="font-size:0.88rem;font-weight:800;color:#5D4037;line-height:1.6;">${escNy(t.replace(/^[＊*・•]\s*/,'・'))}</div>`).join('')}
+    </div>`:''}
     <div style="margin-top:6px;font-size:0.72rem;color:var(--text3);">實際到貨日由橙沛排定後，會顯示在這裡和「訂單」頁。</div>
     ${mineHtml}
   </div>`;
