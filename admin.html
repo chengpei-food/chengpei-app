@@ -2160,7 +2160,7 @@ const NY_DEFAULT_EXCLUDE=['K40608','K40202']; // 華盛頓中學美食街、早�
 const NY_DEFAULT_NORETURN=['CR001','CR002','CN001','CN001D','CN002','CN002Y'];
 const NY_DEFAULT={active:false,year:'2027',title:'2027 年貨訂購',deadline:'2026-12-29',
   batches:{amb:{from:'2027-01-18',to:'2027-01-22'},frz:{from:'2027-01-25',to:'2027-01-29'},eve:{from:'2027-02-04',to:'2027-02-05'}},
-  note:'開工日到貨時間如有延遲請見諒',ambLastDeliv:'2027-02-01',ambResume:'2027-02-09',holFrom:'2027-02-05',holTo:'2027-02-14',ambExempt:['FKS001'],noReturn:NY_DEFAULT_NORETURN.slice(),excludeStores:NY_DEFAULT_EXCLUDE.slice(),prodBatch:{}};
+  note:'＊DM等客製化文宣商品請於12/29（二）前預訂\n＊開工日到貨時間如有延遲請見諒',ambLastDeliv:'2027-02-01',ambResume:'2027-02-09',holFrom:'2027-02-05',holTo:'2027-02-14',ambExempt:['FKS001'],noReturn:NY_DEFAULT_NORETURN.slice(),excludeStores:NY_DEFAULT_EXCLUDE.slice(),prodBatch:{}};
 // 春節乾貨停送：到貨日在 ambLastDeliv 之後、ambResume（開工日）之前，常溫品項只能自取
 function nyAmbExempt(){ const c=nyCfgOrDefault(); return Array.isArray(c.ambExempt)?c.ambExempt:['FKS001']; }
 function nyAmbBlocked(d,acct){ const c=nyCfgOrDefault(); const L=c.ambLastDeliv; if(!L||!d||d<=L) return false; if(c.ambResume&&d>=c.ambResume) return false; if(acct&&nyAmbExempt().includes(String(acct).toUpperCase())) return false; return true; }
@@ -2371,7 +2371,7 @@ function nyExportErpList(t,title,skipAsk){
 }
 
 /* ── 🥛 鮮奶・麵・豆漿預定單（newYear.pre）：從冷藏批獨立出來，每店每個日期一張單 ── */
-const NY_PRE_DEFAULT={codes:NY_DEFAULT_NORETURN.slice(),deadline:'',note:'',dates:[
+const NY_PRE_DEFAULT={codes:NY_DEFAULT_NORETURN.slice(),deadline:'2026-12-29',note:'',dates:[
   {date:'2027-02-04',mode:'配送',label:'小年夜',exp:{}},
   {date:'2027-02-05',mode:'配送',label:'除夕',exp:{}},
   {date:'2027-02-09',mode:'配送',label:'開工（初四）',exp:{}}]};
