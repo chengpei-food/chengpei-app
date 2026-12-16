@@ -845,8 +845,8 @@ function logout(){
 }
 
 /* ── Dashboard ── */
-const STATUS_LABEL={pending:'待確認',confirmed:'已確認',shipping:'出貨中',done:'已完成',rejected:'已拒絕',nyhold:'🧧年貨待排程'};
-const STATUS_CLASS={pending:'s-pending',confirmed:'s-confirmed',shipping:'s-shipping',done:'s-done',rejected:'s-rejected',nyhold:'s-nyhold'};
+const STATUS_LABEL={pending:'待確認',confirmed:'已確認',shipping:'出貨中',done:'已完成',rejected:'已拒絕',nyhold:'🧧年貨待排程',test:'🧪測試單'};
+const STATUS_CLASS={pending:'s-pending',confirmed:'s-confirmed',shipping:'s-shipping',done:'s-done',rejected:'s-rejected',nyhold:'s-nyhold',test:'s-nyhold'};
 function fmt(n){ return '$'+(Math.round(n*10)/10).toLocaleString(); }
 function twNow(){return new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Taipei'}));}
 function twISOString(){const d=twNow(),pad=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;}
@@ -885,7 +885,7 @@ function renderDashboard(){
 let orderFilter='all', orderCustFilter='all';
 
 function renderFilterBar(){
-  const filters=[['all','全部'],['pending','待確認'],['confirmed','已確認'],['rejected','已拒絕'],['nyhold','🧧年貨待排程']];
+  const filters=[['all','全部'],['pending','待確認'],['confirmed','已確認'],['rejected','已拒絕'],['nyhold','🧧年貨待排程'],['test','🧪測試單']];
   document.getElementById('filterBar').innerHTML=filters.map(([v,l])=>`<span class="filter-chip${v===orderFilter?' active':''}" onclick="setFilter('${v}')">${l}</span>`).join('');
   renderCustFilterBar();
 }
@@ -964,7 +964,7 @@ function renderOrders(){
       <span class="oc-total">${fmt(o.total)}</span>
       <div style="display:flex;align-items:center;gap:8px;">
         <select class="status-select" onchange="updateStatus('${o.id}',this.value)">
-          ${o.status==='nyhold'?'<option value="nyhold" selected>🧧年貨待排程</option>':''}
+          ${o.status==='nyhold'?'<option value="nyhold" selected>🧧年貨待排程</option>':''}${o.status==='test'?'<option value="test" selected>🧪測試單</option>':''}
           <option value="pending" ${o.status==='pending'?'selected':''}>待確認</option>
           <option value="confirmed" ${o.status==='confirmed'?'selected':''}>已確認</option>
           ${o.status==='shipping'?'<option value="shipping" selected>出貨中</option>':''}
@@ -1064,7 +1064,7 @@ function exportExcel(mode='all', storeId=null, dateFrom=null, dateTo=null, nyIds
     filtered=allOrders;
   }
   if(storeId) filtered=filtered.filter(o=>(o.customerId===storeId||o.customerAccount===storeId));
-  if(mode!=='ny') filtered=filtered.filter(o=>o.status!=='nyhold'); // 年貨單只從年貨分頁匯出
+  if(mode!=='ny') filtered=filtered.filter(o=>o.status!=='nyhold'&&o.status!=='test'); // 年貨單只從年貨分頁匯出；測試單不匯出
   if(!filtered.length) return alert(mode==='today'
     ? (storeId?'此店家今天沒有待確認的訂單':'今天沒有待確認的訂單（已確認的訂單不會重複匯出）')
     : (storeId?'此店家在選定範圍內沒有訂單':'目前沒有訂單'));
@@ -1604,7 +1604,7 @@ function renderCustomers(){
       <div class="cc-head">
         <div>
           <div class="cc-name">${cust.company||cust.name}</div>
-          <div style="font-size:0.75rem;color:var(--text2);margin-top:2px;">帳號：${cust.account||'-'}${cust.phone?' ・ ☎ '+cust.phone:''}${cust.mobile?' ・ 📱 '+cust.mobile:''}</div>
+          <div style="font-size:0.75rem;color:var(--text2);margin-top:2px;">${cust.isTest?'<b style="color:#9c6700;">🧪測試帳號</b> ・ ':''}帳號：${cust.account||'-'}${cust.phone?' ・ ☎ '+cust.phone:''}${cust.mobile?' ・ 📱 '+cust.mobile:''}</div>
           ${(()=>{if(!cust.logisticsByDay)return cust.logistics?`<div style="font-size:0.73rem;color:var(--text2);margin-top:1px;">🚚 ${cust.logistics}</div>`:'';const dl=['日','一','二','三','四','五','六'];const grp={};Object.entries(cust.logisticsByDay).forEach(([d,n])=>{if(!grp[n])grp[n]=[];grp[n].push(dl[d]);});return `<div style="font-size:0.73rem;color:var(--text2);margin-top:1px;">🚚 `+Object.entries(grp).map(([n,ds])=>`週${ds.join('、週')}：${n}`).join(' ／ ')+'</div>';})()}
         </div>
         ${isLimited() ? '' : `<div style="display:flex;gap:6px;">
@@ -1645,6 +1645,7 @@ function openCustForm(id){
     const od=cust.orderDays||[];
     [0,1,2,3,4,5,6].forEach(d=>{document.getElementById('od'+d).checked=od.includes(d);});
     document.getElementById('custShowPrice').checked=cust.showPrice===true;
+    document.getElementById('custIsTest').checked=cust.isTest===true;
   } else {
     document.getElementById('custFormTitle').textContent='新增客戶';
     document.getElementById('custAccount').value='';
@@ -1657,6 +1658,7 @@ function openCustForm(id){
     document.getElementById('custPw').placeholder='至少4碼';
     [0,1,2,3,4,5,6].forEach(d=>{document.getElementById('od'+d).checked=false;});
     document.getElementById('custShowPrice').checked=false;
+    document.getElementById('custIsTest').checked=false;
   }
   const form=document.getElementById('custForm');
   form.style.display='flex';
@@ -1679,6 +1681,7 @@ function saveCust(){
     const mobile=document.getElementById('custMobile').value.trim();
     const orderDays=[0,1,2,3,4,5,6].filter(d=>document.getElementById('od'+d).checked);
     const showPrice=document.getElementById('custShowPrice').checked;
+    const isTest=document.getElementById('custIsTest').checked;
     const pw=document.getElementById('custPw').value;
     const errEl=document.getElementById('custErr');
     const showCustErr=msg=>{errEl.textContent=msg;errEl.style.display='block';errEl.style.fontSize='0.9rem';errEl.style.padding='8px';errEl.style.background='#fff0f0';errEl.style.borderRadius='6px';};
@@ -1691,11 +1694,11 @@ function saveCust(){
     if(id){
       const idx=customers.findIndex(cu=>cu.id===id);
       if(idx<0) return;
-      customers[idx]={...customers[idx],account,name,company,logistics,phone,mobile,orderDays,showPrice};
+      customers[idx]={...customers[idx],account,name,company,logistics,phone,mobile,orderDays,showPrice,isTest};
       delete customers[idx].logisticsByDay;
       if(pw && pw.length>=4) customers[idx].pw=pw;
     } else {
-      customers.push({id:'C'+Date.now(),account,name,company,logistics,phone,mobile,orderDays,showPrice,pw,createdAt:twISOString()});
+      customers.push({id:'C'+Date.now(),account,name,company,logistics,phone,mobile,orderDays,showPrice,isTest,pw,createdAt:twISOString()});
     }
     saveCustomers(customers);
     closeCustForm();
@@ -2180,7 +2183,8 @@ function nyMD(ymd){ if(!ymd) return ''; const d=new Date(ymd+'T00:00:00Z'); retu
 function nyDow(ymd){ return new Date(ymd+'T00:00:00Z').getUTCDay(); }
 function nyDates(k){ const b=(nyCfgOrDefault().batches||{})[k]||{}; if(!b.from) return []; const out=[]; let d=b.from; const to=b.to||b.from; for(let i=0;i<40&&d<=to;i++){ if(nyDow(d)!==0) out.push(d); d=stAddDays(d,1); } return out; }
 function nyRangeTxt(k){ const b=(nyCfgOrDefault().batches||{})[k]||{}; if(!b.from) return '未設定'; return (!b.to||b.to===b.from)?nyMD(b.from):nyMD(b.from)+' ～ '+nyMD(b.to); }
-function nyOrders(){ const y=String(nyCfgOrDefault().year||''); return getOrders().filter(o=>o.newYear&&String(o.newYear)===y&&o.status!=='rejected'); }
+function nyIsTestStore(o){ const c=getCustomers().find(x=>String(x.id)===String(o.customerId)||(o.customerAccount&&x.account===o.customerAccount)); return !!(c&&c.isTest); }
+function nyOrders(){ const y=String(nyCfgOrDefault().year||''); return getOrders().filter(o=>o.newYear&&String(o.newYear)===y&&o.status!=='rejected'&&!nyIsTestStore(o)); }
 function nyStoreKey(o){ return String(o.customerId||o.customerAccount||''); }
 function nyStoreName(o){ return (o.customerCompany||o.customerName||'')+(o.customerAccount?'（'+o.customerAccount+'）':''); }
 async function nyLoadCfg(){
@@ -2234,7 +2238,7 @@ function nySumHtml(){
     .sort((a,b)=>(a.vendor||'~').localeCompare(b.vendor||'~')||a.code.localeCompare(b.code));
   const ordered=new Set(all.map(nyStoreKey));
   const ex=nyExcludeList();
-  const notYet=getCustomers().filter(c=>!ordered.has(String(c.id))&&!ordered.has(String(c.account||''))&&!ex.includes(String(c.account||'').toUpperCase()));
+  const notYet=getCustomers().filter(c=>!c.isTest&&!ordered.has(String(c.id))&&!ordered.has(String(c.account||''))&&!ex.includes(String(c.account||'').toUpperCase()));
   const chips=[['all','全部'],...NY_SUM_COLS.map(b=>[b.key,b.icon+b.name])].map(([k,l])=>`<span class="filter-chip${_nySumBatch===k?' active':''}" onclick="_nySumBatch='${k}';renderNewYearAdmin()">${l}</span>`).join('');
   const th='style="padding:6px 6px;border-bottom:2px solid var(--admin-border);text-align:left;font-size:0.75rem;color:var(--text2);white-space:nowrap;"';
   const td='style="padding:6px 6px;border-bottom:1px solid var(--admin-border);font-size:0.8rem;"';
@@ -2346,7 +2350,7 @@ function nySetAllDate(k){
 function nyExportErp(k){
   const orders=getOrders(); const y=String(nyCfgOrDefault().year||''); const dates=nyDates(k);
   const only=document.getElementById('nyExpDate')?.value||'';
-  const t=orders.filter(o=>o.newYear&&String(o.newYear)===y&&o.nyBatch===k&&o.status==='nyhold'&&!o.erpSent&&(!only||o.deliveryDate===only));
+  const t=orders.filter(o=>o.newYear&&String(o.newYear)===y&&o.nyBatch===k&&o.status==='nyhold'&&!o.erpSent&&!nyIsTestStore(o)&&(!only||o.deliveryDate===only));
   if(!t.length) return alert('沒有可以匯出的年貨單（已進 ERP 的不會重複匯出）');
   if(t.some(o=>!o.deliveryDate)) return alert('有年貨單還沒有到貨日，請先排好日期');
   const ambBad=[...new Set(t.filter(o=>nyAmbBlocked(o.deliveryDate,o.customerAccount)&&nyAmbItems([o]).length).map(nyStoreName))];
@@ -2497,7 +2501,7 @@ function nyHolHtmlAdmin(){
   if(!days.length) return '<div class="empty-state">還沒設定調查日期範圍，請到「⚙️ 設定 → 春節營業調查」填寫</div>';
   if(_nyHolData===null) return '<div class="empty-state">⏳ 讀取中…</div>';
   const ex=nyExcludeList();
-  const custs=getCustomers().filter(c=>!ex.includes(String(c.account||'').toUpperCase())).sort((a,b)=>String(a.account||'').localeCompare(String(b.account||'')));
+  const custs=getCustomers().filter(c=>!c.isTest&&!ex.includes(String(c.account||'').toUpperCase())).sort((a,b)=>String(a.account||'').localeCompare(String(b.account||'')));
   const replied=custs.filter(c=>_nyHolData[String(c.id)]);
   const closedCnt=d=>replied.filter(c=>(_nyHolData[String(c.id)].days||[]).includes(d)).length;
   const th='padding:5px 4px;border-bottom:2px solid var(--admin-border);font-size:0.7rem;color:var(--text2);white-space:nowrap;text-align:center;';
@@ -2706,6 +2710,10 @@ if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').cat
       <input type="checkbox" id="custShowPrice" style="width:16px;height:16px;accent-color:#007787;cursor:pointer;">
       <label for="custShowPrice" style="font-size:0.88rem;font-weight:600;color:#007787;cursor:pointer;">允許此客戶看到商品金額</label>
     </div>
+    <div style="margin-bottom:14px;display:flex;align-items:center;gap:8px;padding:10px 12px;background:#FFF8E1;border-radius:8px;border:1.5px solid #F5A200;">
+      <input type="checkbox" id="custIsTest" style="width:16px;height:16px;accent-color:#c47f00;cursor:pointer;">
+      <label for="custIsTest" style="font-size:0.88rem;font-weight:600;color:#9c6700;cursor:pointer;">🧪 測試帳號（訂單標「測試」，不會送進 ERP、不算進年貨統計）</label>
+    </div>
     <div id="custErr" style="color:#e53935;font-size:0.82rem;margin-bottom:10px;display:none;"></div>
     <div style="display:flex;gap:10px;">
       <button type="button" onclick="closeCustForm()" style="flex:1;padding:11px;border:1.5px solid #ccc;border-radius:10px;background:white;font-size:0.9rem;cursor:pointer;color:#333;font-weight:600;">取消</button>
@@ -2781,7 +2789,7 @@ function stDeliv(o){
   return stAddDays(o.createdAt.slice(0,10), new Date(o.createdAt.slice(0,10)+'T00:00:00Z').getUTCDay()===5?3:1);
 }
 function stErpOnline(){ const st=_erpStatus; return !!(st&&st.heartbeat&&Date.now()-st.heartbeat<3*60*1000&&st.online!==false); }
-function stBaseOrders(baseDate){ return getOrders().filter(o=>stDeliv(o)===baseDate&&o.status!=='rejected'&&o.status!=='nyhold'); }
+function stBaseOrders(baseDate){ return getOrders().filter(o=>stDeliv(o)===baseDate&&o.status!=='rejected'&&o.status!=='nyhold'&&o.status!=='test'); }
 // 週四已撿待出：到貨日＝基準日、沒被拒絕的訂單，依品項加總
 function stSkipCount(p){ return !!(p.noCount||String(p.loc||'').trim()==='客訂'||/抹布/.test(String(p.name||''))); }
 function stPicked(baseDate){
