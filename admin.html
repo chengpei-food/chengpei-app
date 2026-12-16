@@ -2466,6 +2466,14 @@ function nyPreExportSum(){
   XLSX.writeFile(wb,`橙沛鮮奶麵豆漿預定_${nyCfgOrDefault().year}.xlsx`);
 }
 
+// 農曆標示：依各年春節（初一）的國曆日期，算出除夕、初幾
+const CNY_DATES={2025:'2025-01-29',2026:'2026-02-17',2027:'2027-02-06',2028:'2028-01-26',2029:'2029-02-13',2030:'2030-02-03',2031:'2031-01-23',2032:'2032-02-11'};
+function lunarLabel(ymd){
+  if(!ymd) return ''; const y=+ymd.slice(0,4); const cny=CNY_DATES[y]; if(!cny) return '';
+  const diff=Math.round((Date.UTC(+ymd.slice(0,4),+ymd.slice(5,7)-1,+ymd.slice(8,10))-Date.UTC(+cny.slice(0,4),+cny.slice(5,7)-1,+cny.slice(8,10)))/86400000);
+  if(diff===-1) return '除夕'; if(diff===-2) return '小年夜'; if(diff<0||diff>14) return '';
+  return diff<10?'初'+['一','二','三','四','五','六','七','八','九','十'][diff]:'十'+['一','二','三','四','五'][diff-10];
+}
 /* ── 🗓️ 春節營業狀況調查（店家在客戶 App 年貨頁勾休息日；appConfig/nyHoliday_{年度}） ── */
 let _nyHolData=null, _nyHolUnsub=null, _nyHolYear='';
 function nyHolDays(){ const c=nyCfgOrDefault(); if(!c.holFrom) return []; const out=[]; let d=c.holFrom; for(let i=0;i<40&&d<=(c.holTo||c.holFrom);i++){ out.push(d); d=stAddDays(d,1); } return out; }
@@ -2500,7 +2508,7 @@ function nyHolHtmlAdmin(){
     </div>
     <div style="font-size:0.74rem;color:var(--text3);margin-bottom:6px;">店家在客戶 App「🧧年貨」頁最上面勾選；✕＝休息。排程時排到店休日會提醒。</div>
     <div style="overflow-x:auto;"><table style="border-collapse:collapse;background:#fff;min-width:100%;">
-      <tr><th style="${th}text-align:left;">門市</th>${days.map(d=>`<th style="${th}">${nyMD(d).replace('（','<br>（')}</th>`).join('')}<th style="${th}text-align:left;">備註</th></tr>
+      <tr><th style="${th}text-align:left;">門市</th>${days.map(d=>`<th style="${th}">${nyMD(d).replace('（','<br>（')}${lunarLabel(d)?`<br><b style="color:#c62828;">${lunarLabel(d)}</b>`:''}</th>`).join('')}<th style="${th}text-align:left;">備註</th></tr>
       <tr><td style="${td}text-align:left;color:#c62828;font-weight:800;">休息店數</td>${days.map(d=>`<td style="${td}color:#c62828;font-weight:800;">${closedCnt(d)||''}</td>`).join('')}<td style="${td}"></td></tr>
       ${custs.map(c=>{ const h=_nyHolData[String(c.id)];
         return `<tr style="${h?'':'background:#fafafa;'}"><td style="${td}text-align:left;white-space:nowrap;"><b>${escHtml(c.company||c.name)}</b> <span style="color:var(--text3);font-size:0.68rem;">${escHtml(c.account||'')}</span>${h?'':' <span style="color:#c47f00;font-size:0.68rem;font-weight:700;">未回覆</span>'}</td>
@@ -2510,7 +2518,7 @@ function nyHolHtmlAdmin(){
 }
 function nyHolExport(){
   const days=nyHolDays(), ex=nyExcludeList();
-  const rows=[['門市帳號','門市',...days.map(nyMD),'休息天數','備註','回覆時間']];
+  const rows=[['門市帳號','門市',...days.map(d=>nyMD(d)+(lunarLabel(d)?' '+lunarLabel(d):'')),'休息天數','備註','回覆時間']];
   getCustomers().filter(c=>!ex.includes(String(c.account||'').toUpperCase())).sort((a,b)=>String(a.account||'').localeCompare(String(b.account||''))).forEach(c=>{
     const h=(_nyHolData||{})[String(c.id)];
     rows.push([c.account||'',c.company||c.name||'',...days.map(d=>h?((h.days||[]).includes(d)?'休':'營業'):''),h?(h.days||[]).length:'未回覆',h?(h.note||''):'',h?(h.at||'').replace('T',' ').slice(0,16):'']);

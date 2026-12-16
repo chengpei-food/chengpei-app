@@ -842,7 +842,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b155'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b156'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
@@ -1369,6 +1369,14 @@ function renderNewYear(){
 }
 /* ── 🗓️ 春節營業狀況調查：店家勾選休息的日期，存在 appConfig/nyHoliday_{年度}.stores.{店id} ── */
 let nyHol=undefined, nyHolDraft=null, nyHolNote='', nyHolLoading=false;
+// 農曆標示：依各年春節（初一）的國曆日期，算出除夕、初幾
+const CNY_DATES={2025:'2025-01-29',2026:'2026-02-17',2027:'2027-02-06',2028:'2028-01-26',2029:'2029-02-13',2030:'2030-02-03',2031:'2031-01-23',2032:'2032-02-11'};
+function lunarLabel(ymd){
+  if(!ymd) return ''; const y=+ymd.slice(0,4); const cny=CNY_DATES[y]; if(!cny) return '';
+  const diff=Math.round((Date.UTC(+ymd.slice(0,4),+ymd.slice(5,7)-1,+ymd.slice(8,10))-Date.UTC(+cny.slice(0,4),+cny.slice(5,7)-1,+cny.slice(8,10)))/86400000);
+  if(diff===-1) return '除夕'; if(diff===-2) return '小年夜'; if(diff<0||diff>14) return '';
+  return diff<10?'初'+['一','二','三','四','五','六','七','八','九','十'][diff]:'十'+['一','二','三','四','五'][diff-10];
+}
 function nyHolDays(){
   const c=nyCfg()||{}; if(!c.holFrom) return [];
   const out=[]; const d=new Date(c.holFrom+'T00:00:00'), end=c.holTo||c.holFrom;
@@ -1397,14 +1405,14 @@ function nyHolHtml(){
     <div style="font-size:0.78rem;color:var(--text2);margin-bottom:8px;">請點選春節期間<b style="color:#c62828;">休息</b>的日期（沒點的＝有營業），方便我們安排配送。</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:6px;">
       ${days.map(d=>{ const off=nyHolDraft.has(d); return `<div onclick="nyHolToggle('${d}')" style="cursor:pointer;text-align:center;padding:7px 2px;border-radius:10px;border:1.5px solid ${off?'#c62828':'var(--divider)'};background:${off?'#FDECEA':'#fff'};">
-        <div style="font-size:0.8rem;font-weight:800;color:${off?'#c62828':'var(--text)'};">${delivLabel(d).replace('（週','<br><span style="font-size:0.7rem;font-weight:600;">週').replace('）','</span>')}</div>
+        <div style="font-size:0.8rem;font-weight:800;color:${off?'#c62828':'var(--text)'};">${delivLabel(d).replace(/（.*/,'')}${lunarLabel(d)?`<div style="font-size:0.78rem;font-weight:900;color:${off?'#c62828':'#b71c1c'};">${lunarLabel(d)}</div>`:''}<span style="font-size:0.68rem;font-weight:600;color:var(--text3);">${delivLabel(d).replace(/.*（/,'（')}</span></div>
         <div style="font-size:0.72rem;font-weight:800;color:${off?'#c62828':'#2e7d32'};margin-top:2px;">${off?'休息':'營業'}</div></div>`; }).join('')}
     </div>
     <input id="nyHolNote" value="${escNy(nyHolNote)}" oninput="nyHolNote=this.value;nyHolBtn()" placeholder="備註（例：初三下午才開）" style="width:100%;margin-top:8px;padding:9px 10px;border:1.5px solid #ddd;border-radius:8px;font-size:0.88rem;">
     <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
       <button id="nyHolSave" onclick="nyHolSave()" style="flex:1;padding:11px;border:none;border-radius:10px;font-size:0.9rem;font-weight:800;color:#fff;background:${changed||!nyHol?'var(--teal)':'#9bbfc4'};cursor:pointer;">${nyHol?(changed?'💾 更新回覆':'✅ 已回覆'):'💾 送出回覆'}</button>
     </div>
-    ${nyHol?`<div style="font-size:0.7rem;color:var(--text3);margin-top:4px;">上次回覆：${escNy((nyHol.at||'').replace('T',' ').slice(0,16))}${nyHol.days&&nyHol.days.length?'・休 '+nyHol.days.map(d=>delivLabel(d).replace(/（.*/,'')).join('、'):'・全部營業'}</div>`:''}
+    ${nyHol?`<div style="font-size:0.7rem;color:var(--text3);margin-top:4px;">上次回覆：${escNy((nyHol.at||'').replace('T',' ').slice(0,16))}${nyHol.days&&nyHol.days.length?'・休 '+nyHol.days.map(d=>delivLabel(d).replace(/（.*/,'')+(lunarLabel(d)?lunarLabel(d):'')).join('、'):'・全部營業'}</div>`:''}
   </div>`;
 }
 function nyHolToggle(d){ if(!nyHolDraft) nyHolDraft=new Set(); nyHolDraft.has(d)?nyHolDraft.delete(d):nyHolDraft.add(d); const el=document.getElementById('nyHolCard'); if(el) el.outerHTML=nyHolHtml(); }
