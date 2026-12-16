@@ -2172,9 +2172,10 @@ function nyExcludeList(){ const c=nyCfgOrDefault(); return Array.isArray(c.exclu
 let _nySub='sum', _nySumBatch='all', _nySchBatch='amb', _nyLoaded=false, _nyProdDraft=null, _nyProdQ='';
 function nyCfg(){ return (_CACHE.config||{}).newYear||null; }
 function nyCfgOrDefault(){ return nyCfg()||JSON.parse(JSON.stringify(NY_DEFAULT)); }
-function nyBatchInfo(k){ return NY_BATCHES.find(b=>b.key===k)||{key:k,name:k,icon:''}; }
+const NY_SUM_COLS=[{key:'amb',name:'乾貨',icon:'📦'},{key:'frz',name:'冷凍',icon:'❄️'},{key:'eve',name:'冷藏＋堡體',icon:'🧧'},{key:'pre',name:'預定',icon:'🥛'}];
+function nyBatchInfo(k){ if(k==='pre') return {key:'pre',name:'鮮奶・麵・豆漿預定',icon:'🥛'}; return NY_BATCHES.find(b=>b.key===k)||{key:k,name:k,icon:''}; }
 function nyAutoBatch(p){ if(/^BB/.test(p.code)) return 'eve'; if(p.storage==='冷凍') return 'frz'; if(p.storage==='冷藏') return 'eve'; return 'amb'; }
-function nyBatchOf(p,pb){ const o=(pb||(nyCfg()||{}).prodBatch||{})[p.code]; return o||nyAutoBatch(p); }
+function nyBatchOf(p,pb){ const ps=nyPreSaved(); if(ps&&(ps.codes||[]).includes(p.code)) return 'pre'; const o=(pb||(nyCfg()||{}).prodBatch||{})[p.code]; return o||nyAutoBatch(p); }
 function nyMD(ymd){ if(!ymd) return ''; const d=new Date(ymd+'T00:00:00Z'); return (d.getUTCMonth()+1)+'/'+d.getUTCDate()+'（'+'日一二三四五六'[d.getUTCDay()]+'）'; }
 function nyDow(ymd){ return new Date(ymd+'T00:00:00Z').getUTCDay(); }
 function nyDates(k){ const b=(nyCfgOrDefault().batches||{})[k]||{}; if(!b.from) return []; const out=[]; let d=b.from; const to=b.to||b.from; for(let i=0;i<40&&d<=to;i++){ if(nyDow(d)!==0) out.push(d); d=stAddDays(d,1); } return out; }
@@ -2198,7 +2199,7 @@ async function renderNewYearAdmin(){
   if(!_nyLoaded){ body.innerHTML='<div class="empty-state">⏳ 讀取年貨設定…</div>'; await nyLoadCfg(); }
   if(db&&!_ordersLoaded){ body.innerHTML='<div class="empty-state">⏳ 正在讀取雲端最新訂單…</div>'; return; }
   const c=nyCfg();
-  const subs=[['sum','📊 彙總・叫貨'],['sch','🚚 排程'],['hol','🗓️ 店休調查'],['prod','🏷️ 品項分批'],['set','⚙️ 設定']];
+  const subs=[['sum','📊 彙總・叫貨'],['sch','🚚 排程'],['pre','🥛 預定單'],['hol','🗓️ 店休調查'],['prod','🏷️ 品項分批'],['set','⚙️ 設定']];
   const head=`<div style="background:#FDECEA;border:1.5px solid #e9a9a9;border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:0.82rem;line-height:1.7;">
     <b style="color:#c62828;">🧧 ${escHtml((c||NY_DEFAULT).title)}</b>　${c&&c.active?'<span style="color:#2e7d32;font-weight:800;">🟢 客戶 App 開放中</span>':'<span style="color:#999;font-weight:800;">⚪ 未開放（客戶看不到）</span>'}
     ${c&&c.deadline?`　截止 ${nyMD(c.deadline)}`:''}${c&&c.ambLastDeliv?`　乾貨最後配送 ${nyMD(c.ambLastDeliv)}`+(c.ambResume?`、${nyMD(c.ambResume)} 恢復`:'　<b style="color:#c62828;">⚠️ 乾貨恢復配送日還沒填（到「⚙️ 設定」填開工日）</b>'):''}<br>${NY_BATCHES.map(b=>`${b.icon}${b.name} ${nyRangeTxt(b.key)}`).join('　')}
@@ -2208,6 +2209,7 @@ async function renderNewYearAdmin(){
   if(_nySub==='sum') main=nySumHtml();
   else if(_nySub==='sch') main=nySchHtml();
   else if(_nySub==='hol') main=nyHolHtmlAdmin();
+  else if(_nySub==='pre') main=nyPreHtml();
   else if(_nySub==='prod') main=isLimited()?'<div class="empty-state">只有超級管理員可以調整品項分批</div>':nyProdHtml();
   else main=isLimited()?'<div class="empty-state">只有超級管理員可以修改年貨設定</div>':nySetHtml();
   const keepScroll=body.scrollTop;
@@ -2219,7 +2221,7 @@ async function renderNewYearAdmin(){
 function nyItemTotals(orders){
   const m={};
   orders.forEach(o=>(o.items||[]).forEach(i=>{
-    const k=i.code||i.name; const r=m[k]||(m[k]={code:i.code||'',name:i.name,spec:i.spec||'',unit:i.unit||'',amb:0,frz:0,eve:0,total:0,stores:new Set()});
+    const k=i.code||i.name; const r=m[k]||(m[k]={code:i.code||'',name:i.name,spec:i.spec||'',unit:i.unit||'',amb:0,frz:0,eve:0,pre:0,total:0,stores:new Set()});
     const q=Number(i.qty)||0; r[o.nyBatch]=(r[o.nyBatch]||0)+q; r.total+=q; r.stores.add(nyStoreKey(o));
   }));
   return Object.values(m);
@@ -2233,15 +2235,15 @@ function nySumHtml(){
   const ordered=new Set(all.map(nyStoreKey));
   const ex=nyExcludeList();
   const notYet=getCustomers().filter(c=>!ordered.has(String(c.id))&&!ordered.has(String(c.account||''))&&!ex.includes(String(c.account||'').toUpperCase()));
-  const chips=[['all','全部'],...NY_BATCHES.map(b=>[b.key,b.icon+b.name])].map(([k,l])=>`<span class="filter-chip${_nySumBatch===k?' active':''}" onclick="_nySumBatch='${k}';renderNewYearAdmin()">${l}</span>`).join('');
+  const chips=[['all','全部'],...NY_SUM_COLS.map(b=>[b.key,b.icon+b.name])].map(([k,l])=>`<span class="filter-chip${_nySumBatch===k?' active':''}" onclick="_nySumBatch='${k}';renderNewYearAdmin()">${l}</span>`).join('');
   const th='style="padding:6px 6px;border-bottom:2px solid var(--admin-border);text-align:left;font-size:0.75rem;color:var(--text2);white-space:nowrap;"';
   const td='style="padding:6px 6px;border-bottom:1px solid var(--admin-border);font-size:0.8rem;"';
   const tds='style="padding:6px 6px;border-bottom:1px solid var(--admin-border);font-size:0.72rem;color:var(--text2);"';
   let lastV=null;
   const table=rows.length?`<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;background:#fff;">
-    <tr><th ${th}>編碼</th><th ${th}>品名</th><th ${th}>規格</th>${_nySumBatch==='all'?NY_BATCHES.map(b=>`<th ${th}>${b.icon}${b.name.slice(0,2)}</th>`).join(''):''}<th ${th}>合計</th><th ${th}>店數</th></tr>
-    ${rows.map(r=>{ const vh=r.vendor!==lastV?`<tr><td colspan="${_nySumBatch==='all'?8:5}" style="padding:8px 6px 4px;font-size:0.76rem;font-weight:800;color:var(--teal);background:var(--admin-card);">🏭 ${escHtml(r.vendor||'未設定供應商')}</td></tr>`:''; lastV=r.vendor;
-      return vh+`<tr><td ${td}>${escHtml(r.code)}</td><td ${td}><b>${escHtml(r.name)}</b></td><td ${tds}>${escHtml(r.spec)}</td>${_nySumBatch==='all'?NY_BATCHES.map(b=>`<td ${td}>${r[b.key]||''}</td>`).join(''):''}<td ${td}><b style="color:#c62828;">${r.total}</b> ${escHtml(r.unit)}</td><td ${td}>${r.stores.size}</td></tr>`; }).join('')}
+    <tr><th ${th}>編碼</th><th ${th}>品名</th><th ${th}>規格</th>${_nySumBatch==='all'?NY_SUM_COLS.map(b=>`<th ${th}>${b.icon}${b.name.slice(0,2)}</th>`).join(''):''}<th ${th}>合計</th><th ${th}>店數</th></tr>
+    ${rows.map(r=>{ const vh=r.vendor!==lastV?`<tr><td colspan="${_nySumBatch==='all'?9:5}" style="padding:8px 6px 4px;font-size:0.76rem;font-weight:800;color:var(--teal);background:var(--admin-card);">🏭 ${escHtml(r.vendor||'未設定供應商')}</td></tr>`:''; lastV=r.vendor;
+      return vh+`<tr><td ${td}>${escHtml(r.code)}</td><td ${td}><b>${escHtml(r.name)}</b></td><td ${tds}>${escHtml(r.spec)}</td>${_nySumBatch==='all'?NY_SUM_COLS.map(b=>`<td ${td}>${r[b.key]||''}</td>`).join(''):''}<td ${td}><b style="color:#c62828;">${r.total}</b> ${escHtml(r.unit)}</td><td ${td}>${r.stores.size}</td></tr>`; }).join('')}
   </table></div>`:'<div class="empty-state">還沒有年貨單</div>';
   return `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
       <button class="export-btn" style="background:#c62828;" onclick="nyExport()">📥 匯出年貨 Excel</button>
@@ -2353,6 +2355,11 @@ function nyExportErp(k){
   const out=t.filter(o=>!dates.includes(o.deliveryDate)).length;
   const byDate={}; t.forEach(o=>{ byDate[o.deliveryDate]=(byDate[o.deliveryDate]||0)+1; });
   if(!confirm(`匯出「${nyBatchInfo(k).name}」${new Set(t.map(nyStoreKey)).size} 間店的 ERP 銷貨單 Excel？\n\n${Object.keys(byDate).sort().map(d=>nyMD(d)+'：'+byDate[d]+' 張').join('\n')}${notSet?'\n\n⚠️ 有 '+notSet+' 間店還沒排過日期（用的是預設第一天）':''}${out?'\n⚠️ 有 '+out+' 張日期不在這一批的範圍內':''}`)) return;
+  nyExportErpList(t,null,true);
+}
+function nyExportErpList(t,title,skipAsk){
+  if(!t.length) return alert('沒有可以匯出的單（已進 ERP 的不會重複匯出）');
+  if(!skipAsk&&!confirm(`匯出「${title}」${new Set(t.map(nyStoreKey)).size} 間店的 ERP 銷貨單 Excel？`)) return;
   const n=exportExcel('ny',null,null,null,new Set(t.map(o=>o.id)));
   if(!n) return;
   setTimeout(()=>{
@@ -2361,6 +2368,102 @@ function nyExportErp(k){
     all.forEach(o=>{ if(ids.has(o.id)&&o.status==='nyhold'){ o.status='confirmed'; o.nyExportedAt=now; } });
     saveOrders(all); renderNewYearAdmin();
   },600);
+}
+
+/* ── 🥛 鮮奶・麵・豆漿預定單（newYear.pre）：從冷藏批獨立出來，每店每個日期一張單 ── */
+const NY_PRE_DEFAULT={codes:NY_DEFAULT_NORETURN.slice(),deadline:'',note:'',dates:[
+  {date:'2027-02-04',mode:'配送',label:'小年夜',exp:{}},
+  {date:'2027-02-05',mode:'配送',label:'除夕',exp:{}},
+  {date:'2027-02-09',mode:'自取',label:'初四 14:00後',exp:{}}]};
+let _nyPreDraft=null;
+function nyPreSaved(){ const p=(nyCfg()||{}).pre; return p&&Array.isArray(p.dates)&&p.dates.length?p:null; }
+function nyPreCfgA(){ const p=nyPreSaved()||NY_PRE_DEFAULT; return {codes:p.codes||[],deadline:p.deadline||'',note:p.note||'',dates:(p.dates||[]).slice().sort((a,b)=>a.date.localeCompare(b.date))}; }
+function nyPreOrders(date){ return nyOrders().filter(o=>o.nyBatch==='pre'&&(!date||(o.nyPreDate||o.deliveryDate)===date)); }
+function nyPreHtml(){
+  const saved=nyPreSaved(), pc=nyPreCfgA(), prods=getProducts();
+  if(!_nyPreDraft) _nyPreDraft=JSON.parse(JSON.stringify(pc));
+  const D=_nyPreDraft, inp='padding:6px 8px;border:1.5px solid var(--admin-border);border-radius:8px;font-size:0.85rem;background:#fff;';
+  const pn=c=>{ const p=prods.find(x=>x.code===c); return p?p.name:c; };
+  let setHtml='';
+  if(!isLimited()){
+    setHtml=`<details ${saved?'':'open'} style="margin-bottom:14px;"><summary style="cursor:pointer;font-weight:800;color:var(--teal);font-size:0.88rem;">⚙️ 預定單設定${saved?'':'（還沒儲存，客戶 App 目前看不到預定單，鮮奶等還在冷藏批）'}</summary>
+      <div class="settings-card" style="padding:12px;margin-top:8px;">
+        <div style="display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:center;font-size:0.84rem;">
+          <span>品項</span><div><input id="nyPreCodes" value="${escHtml(D.codes.join(', '))}" onchange="_nyPreDraft.codes=[...new Set(this.value.split(/[,，、\\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))];renderNewYearAdmin()" style="${inp}width:100%;"><div style="font-size:0.72rem;color:var(--text2);margin-top:3px;">${D.codes.map(c=>escHtml(c+' '+pn(c))).join('、')}</div></div>
+          <span>預定截止</span><div><input type="date" value="${D.deadline}" onchange="_nyPreDraft.deadline=this.value" style="${inp}"> <span style="font-size:0.72rem;color:var(--text3);">空白＝跟年貨截止日一樣</span></div>
+          <span>說明</span><input value="${escHtml(D.note)}" onchange="_nyPreDraft.note=this.value" placeholder="例：開工日的量也請一起預定" style="${inp}">
+        </div>
+        <div style="overflow-x:auto;margin-top:10px;"><table style="border-collapse:collapse;font-size:0.78rem;background:#fff;">
+          <tr><th style="padding:4px;text-align:left;">日期</th><th style="padding:4px;">方式</th><th style="padding:4px;text-align:left;">名稱</th>${D.codes.map(c=>`<th style="padding:4px;white-space:nowrap;">效期預估<br>${escHtml(pn(c))}</th>`).join('')}<th></th></tr>
+          ${D.dates.map((d,i)=>`<tr>
+            <td style="padding:3px;"><input type="date" value="${d.date}" onchange="_nyPreDraft.dates[${i}].date=this.value" style="${inp}"></td>
+            <td style="padding:3px;"><select onchange="_nyPreDraft.dates[${i}].mode=this.value" style="${inp}"><option ${d.mode!=='自取'?'selected':''}>配送</option><option ${d.mode==='自取'?'selected':''}>自取</option></select></td>
+            <td style="padding:3px;"><input value="${escHtml(d.label||'')}" onchange="_nyPreDraft.dates[${i}].label=this.value" placeholder="除夕／初四…" style="${inp}width:110px;"></td>
+            ${D.codes.map(c=>`<td style="padding:3px;"><input value="${escHtml((d.exp||{})[c]||'')}" onchange="(_nyPreDraft.dates[${i}].exp=_nyPreDraft.dates[${i}].exp||{})['${c}']=this.value" placeholder="2/12" style="${inp}width:70px;"></td>`).join('')}
+            <td style="padding:3px;"><button onclick="_nyPreDraft.dates.splice(${i},1);renderNewYearAdmin()" style="background:none;border:none;color:#c62828;cursor:pointer;">✕</button></td></tr>`).join('')}
+        </table></div>
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+          <button class="export-btn" style="background:var(--teal);" onclick="_nyPreDraft.dates.push({date:'',mode:'配送',label:'',exp:{}});renderNewYearAdmin()">＋ 加一天</button>
+          <button class="export-btn" style="background:#c62828;" onclick="nyPreSave()">💾 儲存預定單設定</button>
+          ${saved?'':'<span style="font-size:0.74rem;color:#c62828;align-self:center;">預設是暫定日期（小年夜、除夕配送、初四自取），開工日請自己加</span>'}
+        </div>
+      </div></details>`;
+  }
+  // 統計：每個日期 × 每個品項
+  const os=nyPreOrders();
+  const th='padding:5px 6px;border-bottom:2px solid var(--admin-border);font-size:0.72rem;color:var(--text2);white-space:nowrap;text-align:center;';
+  const td='padding:5px 6px;border-bottom:1px solid var(--admin-border);font-size:0.78rem;text-align:center;';
+  const tot={}; os.forEach(o=>{ const d=o.nyPreDate||o.deliveryDate; (o.items||[]).forEach(i=>{ const k=d+'|'+i.code; tot[k]=(tot[k]||0)+(Number(i.qty)||0); }); });
+  const sumTable=`<div class="sec-title" style="margin-top:4px;">📊 各日期總量（叫貨／入庫用）</div>
+    <div style="overflow-x:auto;"><table style="border-collapse:collapse;background:#fff;min-width:100%;">
+      <tr><th style="${th}text-align:left;">日期</th>${pc.codes.map(c=>`<th style="${th}">${escHtml(pn(c))}</th>`).join('')}<th style="${th}">店數</th></tr>
+      ${pc.dates.map(d=>{ const n=new Set(nyPreOrders(d.date).map(nyStoreKey)).size; return `<tr><td style="${td}text-align:left;white-space:nowrap;"><b>${nyMD(d.date)}</b> ${escHtml(d.label||'')} ${d.mode==='自取'?'🚗':'🚚'}</td>${pc.codes.map(c=>`<td style="${td}">${tot[d.date+'|'+c]||''}</td>`).join('')}<td style="${td}">${n||''}</td></tr>`; }).join('')}
+      <tr><td style="${td}text-align:left;font-weight:800;">合計</td>${pc.codes.map(c=>`<td style="${td}font-weight:800;color:#c62828;">${pc.dates.reduce((s,d)=>s+(tot[d.date+'|'+c]||0),0)||''}</td>`).join('')}<td style="${td}"></td></tr>
+    </table></div>`;
+  // 每個日期：門市明細
+  const perDate=pc.dates.map(d=>{
+    const list=nyPreOrders(d.date).slice().sort((a,b)=>nyStoreName(a).localeCompare(nyStoreName(b)));
+    const hold=list.filter(o=>o.status==='nyhold'&&!o.erpSent).length;
+    return `<div class="sec-title">${nyMD(d.date)} ${escHtml(d.label||'')} ${d.mode==='自取'?'🚗 自取':'🚚 配送'}（${list.length} 店）
+        ${list.length?`<button class="export-btn" style="background:#2e7d32;padding:4px 10px;margin-left:8px;font-size:0.72rem;" onclick="nyPreExportErp('${d.date}')">📥 匯出 ERP（${hold} 張未進）</button>`:''}</div>
+      ${list.length?`<div style="overflow-x:auto;"><table style="border-collapse:collapse;background:#fff;min-width:100%;">
+        <tr><th style="${th}text-align:left;">門市</th>${pc.codes.map(c=>`<th style="${th}">${escHtml(pn(c))}</th>`).join('')}<th style="${th}">狀態</th></tr>
+        ${list.map(o=>{ const q={}; (o.items||[]).forEach(i=>q[i.code]=(q[i.code]||0)+(Number(i.qty)||0)); const sent=o.erpSent||o.status==='confirmed';
+          return `<tr><td style="${td}text-align:left;white-space:nowrap;">${escHtml(nyStoreName(o))}${o.noReturn?' ✍️':''}</td>${pc.codes.map(c=>`<td style="${td}">${q[c]||''}</td>`).join('')}<td style="${td}font-size:0.7rem;font-weight:800;color:${sent?'#2e7d32':'#c62828'};">${sent?'已進ERP':'未進ERP'}</td></tr>`; }).join('')}
+      </table></div>`:'<div style="font-size:0.78rem;color:var(--text3);padding:4px;">還沒有店預定</div>'}`;
+  }).join('');
+  return setHtml+`<div style="display:flex;gap:6px;margin-bottom:8px;"><button class="export-btn" style="background:var(--teal);" onclick="nyPreExportSum()">📥 匯出預定總表 Excel</button></div>`+sumTable+perDate+
+    `<div style="font-size:0.72rem;color:var(--text3);margin-top:12px;line-height:1.6;">・店家在客戶 App「🧧年貨 → 🥛 鮮奶・麵・豆漿預定」依日期填數量，要簽不退貨。<br>・每店每個日期一張單，到貨日＝那個日期；自取的單會標自取。一樣<b>不會自動進 ERP</b>，用上面的「📥 匯出 ERP」手動匯入 Ecount。</div>`;
+}
+async function nyPreSave(){
+  const D=_nyPreDraft; if(!D) return;
+  const dates=D.dates.filter(d=>d.date);
+  if(!dates.length) return alert('至少要有一個日期');
+  if(new Set(dates.map(d=>d.date)).size!==dates.length) return alert('日期重複了');
+  if(!D.codes.length) return alert('請填品項編碼');
+  const unk=D.codes.filter(c=>!getProducts().some(p=>p.code===c));
+  if(unk.length&&!confirm('這些編碼在 App 品項裡找不到：'+unk.join('、')+'\n仍要儲存？')) return;
+  const used=new Set(nyPreOrders().map(o=>o.nyPreDate||o.deliveryDate)); const gone=[...used].filter(d=>!dates.some(x=>x.date===d));
+  if(gone.length&&!confirm('這些日期已經有店家預定，拿掉後店家 App 就改不到了（已送出的單會保留）：\n'+gone.map(nyMD).join('、')+'\n確定？')) return;
+  const c=nyCfgOrDefault();
+  const obj={...c,pre:{codes:D.codes,deadline:D.deadline||'',note:(D.note||'').trim(),dates:dates.map(d=>({date:d.date,mode:d.mode==='自取'?'自取':'配送',label:(d.label||'').trim(),exp:d.exp||{}})).sort((a,b)=>a.date.localeCompare(b.date))}};
+  if(await nySaveCfg(obj)){ _nyPreDraft=null; renderNewYearAdmin(); alert('✓ 預定單設定已儲存，客戶 App 會出現「🥛 鮮奶・麵・豆漿預定」，這些品項從冷藏批拿掉'); }
+}
+function nyPreExportErp(date){
+  const t=nyPreOrders(date).filter(o=>o.status==='nyhold'&&!o.erpSent);
+  nyExportErpList(t,'預定 '+nyMD(date));
+}
+function nyPreExportSum(){
+  const pc=nyPreCfgA(), prods=getProducts(); const pn=c=>{ const p=prods.find(x=>x.code===c); return p?p.name:c; };
+  const rows=[['日期','名稱','方式','門市帳號','門市',...pc.codes.map(pn),'狀態','簽名人']];
+  pc.dates.forEach(d=>nyPreOrders(d.date).forEach(o=>{ const q={}; (o.items||[]).forEach(i=>q[i.code]=(q[i.code]||0)+(Number(i.qty)||0));
+    rows.push([d.date,d.label||'',d.mode,o.customerAccount||'',o.customerCompany||o.customerName||'',...pc.codes.map(c=>q[c]||''),(o.erpSent||o.status==='confirmed')?'已進ERP':'未進ERP',(o.noReturn||{}).signer||'']); }));
+  const sum=[['日期','名稱','方式',...pc.codes.map(pn),'店數']];
+  pc.dates.forEach(d=>{ const os=nyPreOrders(d.date); sum.push([d.date,d.label||'',d.mode,...pc.codes.map(c=>os.reduce((s,o)=>s+(o.items||[]).filter(i=>i.code===c).reduce((a,i)=>a+(Number(i.qty)||0),0),0)||''),new Set(os.map(nyStoreKey)).size]); });
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(sum),'各日期總量');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'各店明細');
+  XLSX.writeFile(wb,`橙沛鮮奶麵豆漿預定_${nyCfgOrDefault().year}.xlsx`);
 }
 
 /* ── 🗓️ 春節營業狀況調查（店家在客戶 App 年貨頁勾休息日；appConfig/nyHoliday_{年度}） ── */
@@ -2425,7 +2528,7 @@ function nyProdHtml(){
   const q=_nyProdQ.toLowerCase();
   const nr=new Set(c.noReturn||[]);
   const prods=getProducts().filter(p=>p.status!=='NO').filter(p=>!q||(p.name||'').toLowerCase().includes(q)||p.code.toLowerCase().includes(q)).sort((a,b)=>a.code.localeCompare(b.code));
-  const ALL=[...NY_BATCHES,{key:'off',name:'不開放年貨',icon:'🚫'}];
+  const ALL=[...NY_BATCHES,{key:'pre',name:'鮮奶・麵・豆漿預定（在 🥛預定單 設定）',icon:'🥛'},{key:'off',name:'不開放年貨',icon:'🚫'}];
   const groups=ALL.map(b=>({b,ps:prods.filter(p=>nyBatchOf(p,_nyProdDraft)===b.key)}));
   const changed=JSON.stringify(_nyProdDraft)!==JSON.stringify(c.prodBatch||{});
   return `<div style="font-size:0.78rem;color:#c62828;line-height:1.7;margin-bottom:4px;">⚠️ 常溫品項如果分到乾貨最後配送日（${nyMD(c.ambLastDeliv)||'未設定'}）之後才送的批次，客戶 App 會自動改成跟📦乾貨一起送（鳳山等例外店除外）。</div><div style="font-size:0.78rem;color:var(--text2);line-height:1.7;margin-bottom:8px;">自動分批：常溫→📦乾貨、冷凍→❄️冷凍、冷藏＋BB 開頭麵包（堡體）→🧧冷藏＋堡體。下面可個別改，改過的標 🔧（改完記得按儲存）。下架品項不列。</div>
@@ -2437,9 +2540,9 @@ function nyProdHtml(){
     ${groups.map(({b,ps})=>`<div class="sec-title" style="margin-top:12px;">${b.icon} ${b.name}（${ps.length}）</div>
       ${ps.map(p=>`<div style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid var(--admin-border);font-size:0.82rem;">
         <div style="flex:1;min-width:0;"><b>${escHtml(p.name)}</b> <span style="color:var(--text3);font-size:0.72rem;">${escHtml(p.code)}・${escHtml(p.storage||'')}</span>${_nyProdDraft[p.code]?' 🔧':''}${nr.has(p.code)?' <span style="font-size:0.66rem;background:#c62828;color:#fff;border-radius:4px;padding:0 4px;">不退貨</span>':''}</div>
-        <select onchange="nyProdSet('${p.code}',this.value)" style="padding:5px;border:1.5px solid var(--admin-border);border-radius:8px;font-size:0.8rem;">
-          ${ALL.map(x=>`<option value="${x.key}" ${x.key===b.key?'selected':''}>${x.icon}${x.name}</option>`).join('')}
-        </select></div>`).join('')||'<div style="font-size:0.78rem;color:var(--text3);padding:4px;">（無）</div>'}`).join('')}`;
+        ${b.key==='pre'?'<span style="font-size:0.74rem;color:var(--text2);">🥛 預定單</span>':`<select onchange="nyProdSet('${p.code}',this.value)" style="padding:5px;border:1.5px solid var(--admin-border);border-radius:8px;font-size:0.8rem;">
+          ${ALL.filter(x=>x.key!=='pre').map(x=>`<option value="${x.key}" ${x.key===b.key?'selected':''}>${x.icon}${x.name}</option>`).join('')}
+        </select>`}</div>`).join('')||'<div style="font-size:0.78rem;color:var(--text3);padding:4px;">（無）</div>'}`).join('')}`;
 }
 function nyProdSet(code,v){
   const p=getProducts().find(x=>x.code===code); if(!p) return;
@@ -2499,8 +2602,8 @@ function nyExport(){
   const all=nyOrders(); if(!all.length) return alert('還沒有年貨單');
   const prods=getProducts(), c=nyCfgOrDefault();
   const t=nyItemTotals(all).map(r=>({...r,vendor:(prods.find(p=>p.code===r.code)||{}).vendor||''})).sort((a,b)=>(a.vendor||'~').localeCompare(b.vendor||'~')||a.code.localeCompare(b.code));
-  const s1=[['供應商','品項編碼','品名','規格','單位',...NY_BATCHES.map(b=>b.name+'（'+nyRangeTxt(b.key)+'）'),'合計','店數']];
-  t.forEach(r=>s1.push([r.vendor,r.code,r.name,r.spec,r.unit,...NY_BATCHES.map(b=>r[b.key]||''),r.total,r.stores.size]));
+  const s1=[['供應商','品項編碼','品名','規格','單位',...NY_BATCHES.map(b=>b.name+'（'+nyRangeTxt(b.key)+'）'),'鮮奶麵豆漿預定','合計','店數']];
+  t.forEach(r=>s1.push([r.vendor,r.code,r.name,r.spec,r.unit,...NY_BATCHES.map(b=>r[b.key]||''),r.pre||'',r.total,r.stores.size]));
   const s2=[['門市','帳號','批次','到貨日','狀態','品項編碼','品名','規格','數量','單位','不退貨','訂單編號','備註']];
   const bi=k=>NY_BATCHES.findIndex(x=>x.key===k);
   all.slice().sort((a,b)=>nyStoreName(a).localeCompare(nyStoreName(b))||bi(a.nyBatch)-bi(b.nyBatch)).forEach(o=>(o.items||[]).forEach(i=>
