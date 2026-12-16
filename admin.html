@@ -2379,6 +2379,7 @@ function nyExportErpList(t,title,skipAsk){
 const NY_PRE_DEFAULT={codes:NY_DEFAULT_NORETURN.slice(),deadline:'2027-01-11',note:'',dates:[
   {date:'2027-02-04',mode:'配送',label:'小年夜',exp:{}},
   {date:'2027-02-05',mode:'配送',label:'除夕',exp:{}},
+  {date:'2027-02-09',mode:'自取',label:'下午 14:00 以後',exp:{}},
   {date:'2027-02-10',mode:'配送',label:'開工首配（初五）',exp:{}}]};
 let _nyPreDraft=null;
 function nyPreSaved(){ const p=(nyCfg()||{}).pre; return p&&Array.isArray(p.dates)&&p.dates.length?p:null; }
@@ -2410,7 +2411,7 @@ function nyPreHtml(){
         <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
           <button class="export-btn" style="background:var(--teal);" onclick="_nyPreDraft.dates.push({date:'',mode:'配送',label:'',exp:{}});renderNewYearAdmin()">＋ 加一天</button>
           <button class="export-btn" style="background:#c62828;" onclick="nyPreSave()">💾 儲存預定單設定</button>
-          ${saved?'':'<span style="font-size:0.74rem;color:#c62828;align-self:center;">預設：2/4 小年夜、2/5 除夕、2/10 開工後第一次配送；要加自取日請按「＋加一天」</span>'}
+          ${saved?'':'<span style="font-size:0.74rem;color:#c62828;align-self:center;">預設：2/4 小年夜、2/5 除夕配送、2/9 下午 14:00 後自取、2/10 開工首配。自取日的「名稱」會直接顯示給客戶看（例：下午 14:00 以後）</span>'}
         </div>
       </div></details>`;
   }
