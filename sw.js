@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chengpei-v165';
+const CACHE_NAME = 'chengpei-v167';
 const ASSETS = [
   './index.html',
   './customer.html',

@@ -771,10 +771,14 @@ function getDelivOptions(){
     // 颱風模式／自取時，最近一天一定可選
     if(!pickupMode&&nyStopDeliv(ymd(d))) continue; // 春節停止配送的日子不能選（後台年貨設定）
     if(pickupMode&&nyStopPick(ymd(d))) continue;   // 春節暫停自取的日子也不能選
-    if(dows.includes(d.getDay())||(i===0&&(pickupMode||isTyphoonMode()))) out.push(ymd(d));
+    const sd=nyStoreDeliv(), k=ymd(d);
+    if(!pickupMode&&sd.block.includes(k)) continue;  // 這間店這天不送（個別門市到貨日調整）
+    if(dows.includes(d.getDay())||(!pickupMode&&sd.extra.includes(k))||(i===0&&(pickupMode||isTyphoonMode()))) out.push(k);
   }
   return out;
 }
+// 個別門市到貨日調整（後台年貨設定 storeDeliv：{帳號:{block:[日期], extra:[日期]}}）
+function nyStoreDeliv(){ const c=(_CACHE.config||{}).newYear||{}; const r=((c.storeDeliv||{})[String((currentUser&&currentUser.account)||'').toUpperCase()])||{}; return {block:r.block||[],extra:r.extra||[]}; }
 /* ── 每週訂購上限（同一間店、同一週＝依到貨日的週一到週日） ── */
 function orderDeliv(o){
   if(o.deliveryDate) return o.deliveryDate;
@@ -846,7 +850,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b165'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b167'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
@@ -973,6 +977,7 @@ async function submitOrder(){
   if(!deliveryDate){ alert('請選擇到貨日期'); return; }
   const _wv=getWeeklyViolations(deliveryDate);
   if(_wv.length){ alert('超過每週訂購上限：\n'+weeklyMsg(_wv).replace(/<br>/g,'\n')); renderWeeklyWarn(); return; }
+  if(!isPickup&&nyStoreDeliv().block.includes(deliveryDate)){ alert(delivLabel(deliveryDate)+' 貴店沒有配送，請改選其他到貨日。'); renderDelivSelect(); return; }
   if(!isPickup&&nyStopDeliv(deliveryDate)){ alert(delivLabel(deliveryDate)+' 春節停止配送，請改選其他到貨日。'); renderDelivSelect(); return; }
   if(isPickup&&nyStopPick(deliveryDate)){ alert(delivLabel(deliveryDate)+' 春節暫停自取，請改選其他取貨日。'); renderDelivSelect(); return; }
   const _amb=isPickup?[]:ambBlockedItems(deliveryDate);
@@ -1471,6 +1476,7 @@ function nyHeadHtml(){
     ${(()=>{ const L=c.ambLastDeliv; if(!L) return '<div style="margin-top:6px;font-size:0.82rem;font-weight:800;color:#c62828;">⚠️ 除夕當天常溫商品暫停配送</div>';
       const ex=Array.isArray(c.ambExempt)?c.ambExempt:['FKS001']; if(currentUser&&ex.includes(String(currentUser.account||'').toUpperCase())) return '';
       return `<div style="margin-top:6px;font-size:0.82rem;font-weight:800;color:#c62828;">⚠️ 常溫商品只送到 ${delivLabel(L)}${c.ambResume?'，'+delivLabel(c.ambResume)+' 恢復配送':''}</div>`; })()}
+    ${(()=>{ const sn=(c.storeNotes||{})[String((currentUser&&currentUser.account)||'').toUpperCase()]; return sn?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#E3F2FD;border:1.5px solid #1E88E5;"><div style="font-size:0.76rem;font-weight:800;color:#1565C0;margin-bottom:2px;">📍 貴店專屬提醒</div>${sn.split(/\n+/).filter(Boolean).map(t=>`<div style="font-size:0.88rem;font-weight:800;color:#0D47A1;line-height:1.6;">${escNy(t)}</div>`).join('')}</div>`:''; })()}
     ${c.stopFrom?`<div style="margin-top:4px;font-size:0.82rem;font-weight:800;color:#c62828;">🚫 ${delivLabel(c.stopFrom)}${c.stopTo&&c.stopTo!==c.stopFrom?'～'+delivLabel(c.stopTo):''} 春節停止配送</div>`:''}
     ${c.pickStopFrom?`<div style="margin-top:4px;font-size:0.82rem;font-weight:800;color:#c62828;">🚗 ${delivLabel(c.pickStopFrom)}${lunarLabel(c.pickStopFrom)}${c.pickStopTo&&c.pickStopTo!==c.pickStopFrom?'～'+delivLabel(c.pickStopTo):''} 暫停自取${lunarLabel(c.pickStopFrom)==='除夕'?'（除夕整天不能自取）':''}</div>`:''}
     ${nyPreOn()?nyPreCfg().dates.filter(d=>d.mode==='自取').map(d=>`<div style="margin-top:4px;font-size:0.82rem;font-weight:800;color:#9c6700;">🥛 預定單 ${delivLabel(d.date)} 自取${d.label?'：'+escNy(d.label):''}</div>`).join(''):''}
