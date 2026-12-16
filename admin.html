@@ -2928,7 +2928,7 @@ function stRows(doc){
     return {code,name:p.name||(c&&c.name)||(b&&b.n)||code,spec:p.spec||(c&&c.spec)||(b&&b.s)||'',unit:p.unit||(c&&c.unit)||'',
       storage:/^F/i.test(String(p.loc||''))?'一倉2樓':/^G/i.test(String(p.loc||''))?'二倉':(['常溫','冷藏','冷凍'].includes(p.storage)?p.storage:(c&&ST_STORAGES.includes(c.storage)?c.storage:'其他')),
       book:bq,qty,diff:(qty!==null&&bq!==null)?Math.round((qty-bq)*1000)/1000:null,picked:picked[code]||0,
-      exp:c?c.exp||'':'',by:c?c.by||'':'',at:c?c.at||'':'',note:c?c.note||'':'',prev:c?c.prev||null:null,
+      exp:c?c.exp||'':'',by:c?c.by||'':'',at:c?c.at||'':'',note:c?c.note||'':'',prev:c?c.prev||null:null,pk:c&&c.pk&&c.pk.u?`${stQ(c.pk.o)}${c.pk.u[0]}${c.pk.i?'＋'+stQ(c.pk.i)+c.pk.u[1]:''}`:'',
       extra:!pmap[code],noCode:!!(c&&c.noCode),notInErp:!!book&&!b&&qty!==null,
       recount:!!(doc.recount||{})[code],recounted:!!(c&&c.recounted),loc:p.loc||'',
       diffOk:!!(c&&(doc.diffOk||{})[code]&&Number((doc.diffOk||{})[code].qty)===Number(c.qty))};
@@ -3001,7 +3001,7 @@ function _stFillInner(){
         return `<tr style="${r.qty===null?'background:#fffdf5':''}">
           <td style="${td}"><b>${escHtml(r.name)}</b>${r.extra?' <span style="color:#c47f00;font-size:0.7rem">（App清單外）</span>':''}${r.notInErp?' <span style="color:#C62828;font-size:0.7rem">（ERP無帳）</span>':''}<br><span style="color:var(--text2);font-size:0.72rem">${r.noCode?'（無編碼）':escHtml(r.code)}${r.spec?'｜'+escHtml(r.spec):''}｜${r.storage}${r.loc?'｜📍'+escHtml(r.loc):''}</span>${r.note?`<br><span style="font-size:0.72rem;color:#7a4b00">📝 ${escHtml(r.note)}</span>`:''}</td>
           <td style="${td}text-align:right">${r.book===null?'<span style="color:#bbb">—</span>':stQ(r.book)}</td>
-          <td style="${td}text-align:right">${r.qty===null?'<span style="color:#c47f00">未盤</span>':`<b>${stQ(r.qty)}</b>`}${r.prev?`<br><span style="font-size:0.68rem;color:var(--text3)" title="被改過">原 ${stQ(r.prev.qty)}（${escHtml(r.prev.by)}）</span>`:''}${r.recount?'<br><span style="font-size:0.7rem;color:#C62828;font-weight:800">🔁 請重盤中</span>':r.recounted?'<br><span style="font-size:0.7rem;color:#2e7d32;font-weight:700">✔ 已重盤</span>':''}${!r.recount&&r.diffOk&&r.diff?'<br><span style="font-size:0.7rem;color:#2e7d32;font-weight:700">✔ 差異已確認</span>':''}</td>
+          <td style="${td}text-align:right">${r.qty===null?'<span style="color:#c47f00">未盤</span>':`<b>${stQ(r.qty)}</b>`}${r.prev?`<br><span style="font-size:0.68rem;color:var(--text3)" title="被改過">原 ${stQ(r.prev.qty)}（${escHtml(r.prev.by)}）</span>`:''}${r.pk?'<br><span style="font-size:0.68rem;color:var(--text2)">（'+escHtml(r.pk)+'）</span>':''}${r.recount?'<br><span style="font-size:0.7rem;color:#C62828;font-weight:800">🔁 請重盤中</span>':r.recounted?'<br><span style="font-size:0.7rem;color:#2e7d32;font-weight:700">✔ 已重盤</span>':''}${!r.recount&&r.diffOk&&r.diff?'<br><span style="font-size:0.7rem;color:#2e7d32;font-weight:700">✔ 差異已確認</span>':''}</td>
           <td style="${td}text-align:right;${dc}">${r.diff===null?'':(r.diff>0?'+':'')+stQ(r.diff)}</td>
           <td style="${td}text-align:right">${r.picked?stQ(r.picked):''}</td>
           <td style="${td}white-space:nowrap;${ec}">${escHtml(r.exp)}</td>
