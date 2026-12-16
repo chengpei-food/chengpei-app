@@ -2577,6 +2577,7 @@ function nySetHtml(){
   return `<div class="settings-card" style="padding:14px;">
     ${nyCfg()?'':'<div style="background:#FFF8E1;border-radius:8px;padding:8px 10px;font-size:0.78rem;color:#8d6e00;margin-bottom:10px;">還沒儲存過年貨設定，下面是今年暫定：乾貨前兩週、冷凍前一週、冷藏＋堡體 2/4（四）～2/5（五，除夕），確認後按儲存。</div>'}
     <label style="display:flex;align-items:center;gap:8px;font-weight:800;margin-bottom:12px;cursor:pointer;"><input type="checkbox" id="nyActive" ${c.active?'checked':''} style="width:20px;height:20px;accent-color:#c62828;"> 客戶 App 顯示「🧧年貨」分頁</label>
+    <div style="font-size:0.72rem;color:var(--text3);margin:-6px 0 12px 28px;">不勾也可以先儲存：🧪測試帳號（如 TC000）會先看得到，一般客戶看不到。</div>
     <div style="display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:center;font-size:0.85rem;">
       <span>年度</span><input id="nyYear" value="${escHtml(c.year)}" style="${inp}">
       <span>標題</span><input id="nyTitle" value="${escHtml(c.title)}" style="${inp}">

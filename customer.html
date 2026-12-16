@@ -846,7 +846,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b162'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b163'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
@@ -1276,7 +1276,8 @@ let nyCart={}, nyBatchSel='amb', nyView='list', nyHasInk=false, nyLastResult=nul
 function nyCfg(){ return (_CACHE.config||{}).newYear||null; }
 // 不叫年貨的店（後台設定 excludeStores，帳號）看不到年貨分頁
 function nyExcluded(){ const c=nyCfg()||{}; const ex=Array.isArray(c.excludeStores)?c.excludeStores:NY_DEFAULT_EXCLUDE; return !!(currentUser&&ex.includes(String(currentUser.account||'').toUpperCase())); }
-function nyActive(){ const c=nyCfg(); return !!(c&&c.active)&&!nyExcluded(); }
+// 年貨還沒開放時，🧪測試帳號也看得到（先預覽測試）
+function nyActive(){ const c=nyCfg(); return !!(c&&(c.active||(currentUser&&currentUser.isTest)))&&!nyExcluded(); }
 function nyOpen(){ const c=nyCfg(); if(!nyActive()) return false; return !c.deadline||twDateStr()<=c.deadline; }
 function nyYear(){ const c=nyCfg(); return String((c&&c.year)||''); }
 function nyNoReturn(){ const c=nyCfg(); return (c&&Array.isArray(c.noReturn))?c.noReturn:NY_DEFAULT_NORETURN; }
@@ -1464,6 +1465,7 @@ function nyHeadHtml(){
     </div>`;
   }
   return `<div style="margin:12px 13px 4px;max-width:654px;background:#fff;border-radius:14px;padding:14px 16px;box-shadow:0 2px 8px var(--shadow);border-top:5px solid #c62828;">
+    ${!c.active?'<div style="margin-bottom:8px;padding:6px 10px;border-radius:8px;background:#FFF8E1;border:1.5px solid #F5A200;color:#9c6700;font-size:0.78rem;font-weight:800;">🧪 測試帳號預覽：年貨還沒開放，一般客戶目前看不到這頁</div>':''}
     <div style="font-weight:800;color:#c62828;font-size:1.05rem;margin-bottom:6px;">🧧 ${escNy(c.title||'年貨訂購')}</div>
     ${rows}
     ${(()=>{ const L=c.ambLastDeliv; if(!L) return '<div style="margin-top:6px;font-size:0.82rem;font-weight:800;color:#c62828;">⚠️ 除夕當天常溫商品暫停配送</div>';
