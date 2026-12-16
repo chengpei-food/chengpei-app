@@ -842,7 +842,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b154'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b155'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
@@ -1452,10 +1452,27 @@ function nyHeadHtml(){
     <div style="font-weight:800;color:#c62828;font-size:1.05rem;margin-bottom:6px;">🧧 ${escNy(c.title||'年貨訂購')}</div>
     ${rows}
     <div style="margin-top:6px;font-size:0.82rem;font-weight:800;color:#c62828;">⚠️ 除夕當天常溫商品暫停配送</div>
-    <div style="margin-top:4px;font-size:0.8rem;color:${closed?'#c62828':'var(--text2)'};font-weight:700;">${c.deadline?('📅 訂購截止：'+delivLabel(c.deadline)+(closed?'（已截止）':'')):''}</div>
+    ${nyDeadlineHtml()}
     ${c.note?`<div style="margin-top:6px;font-size:0.78rem;color:var(--text2);white-space:pre-wrap;line-height:1.6;">${escNy(c.note)}</div>`:''}
     <div style="margin-top:6px;font-size:0.72rem;color:var(--text3);">實際到貨日由橙沛排定後，會顯示在這裡和「訂單」頁。</div>
     ${mineHtml}
+  </div>`;
+}
+// 醒目的截止日橫幅：截止日＋剩幾天（預定單截止日不同時另外列）
+function nyDeadlineHtml(){
+  const c=nyCfg()||{}; if(!c.deadline) return '';
+  const today=twDateStr();
+  const left=d=>Math.round((new Date(d+'T00:00:00')-new Date(today+'T00:00:00'))/86400000);
+  const n=left(c.deadline), closed=n<0;
+  const pd=nyPreOn()?(nyPreCfg().deadline||c.deadline):'';
+  const extra=pd&&pd!==c.deadline?`<div style="font-size:0.8rem;font-weight:700;margin-top:4px;">🥛 鮮奶・麵・豆漿預定截止：${delivLabel(pd)}${left(pd)<0?'（已截止）':''}</div>`:'';
+  const tag=closed?'已截止':n===0?'今天截止！':`還剩 ${n} 天`;
+  return `<div style="margin-top:10px;border-radius:12px;padding:10px 12px;text-align:center;background:${closed?'#9e9e9e':'#c62828'};color:#fff;${!closed&&n<=3?'box-shadow:0 0 0 3px #FFCDD2;':''}">
+    <div style="font-size:0.78rem;font-weight:700;opacity:0.9;">📅 年貨訂購截止日</div>
+    <div style="font-size:1.45rem;font-weight:900;letter-spacing:0.02em;line-height:1.3;">${delivLabel(c.deadline)}</div>
+    <div style="display:inline-block;margin-top:4px;padding:2px 12px;border-radius:12px;background:#fff;color:${closed?'#757575':'#c62828'};font-size:0.85rem;font-weight:900;">${tag}</div>
+    ${!closed?'<div style="font-size:0.74rem;margin-top:5px;opacity:0.95;">截止前都可以修改數量，過了就不能再改</div>':''}
+    ${extra}
   </div>`;
 }
 function escNy(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
