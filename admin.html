@@ -2163,7 +2163,7 @@ const NY_DEFAULT_EXCLUDE=['K40608','K40202']; // 華盛頓中學美食街、早�
 const NY_DEFAULT_NORETURN=['CR001','CR002','CN001','CN001D','CN002','CN002Y'];
 const NY_DEFAULT={active:false,year:'2027',title:'2027 年貨訂購',deadline:'2026-12-29',
   batches:{amb:{from:'2027-01-18',to:'2027-01-22'},frz:{from:'2027-01-25',to:'2027-01-29'},eve:{from:'2027-02-04',to:'2027-02-05'}},
-  note:'＊DM等客製化文宣商品請於12/29（二）前預訂\n＊開工日到貨時間如有延遲請見諒',ambLastDeliv:'2027-02-01',ambResume:'2027-02-09',holFrom:'2027-02-05',holTo:'2027-02-14',ambExempt:['FKS001'],noReturn:NY_DEFAULT_NORETURN.slice(),excludeStores:NY_DEFAULT_EXCLUDE.slice(),prodBatch:{}};
+  note:'＊DM等客製化文宣商品請於12/29（二）前預訂\n＊開工日到貨時間如有延遲請見諒',ambLastDeliv:'2027-02-01',ambResume:'2027-02-10',stopFrom:'2027-02-06',stopTo:'2027-02-09',pickStopFrom:'2027-02-05',pickStopTo:'2027-02-08',holFrom:'2027-02-05',holTo:'2027-02-14',ambExempt:['FKS001'],noReturn:NY_DEFAULT_NORETURN.slice(),excludeStores:NY_DEFAULT_EXCLUDE.slice(),prodBatch:{}};
 // 春節乾貨停送：到貨日在 ambLastDeliv 之後、ambResume（開工日）之前，常溫品項只能自取
 function nyAmbExempt(){ const c=nyCfgOrDefault(); return Array.isArray(c.ambExempt)?c.ambExempt:['FKS001']; }
 function nyAmbBlocked(d,acct){ const c=nyCfgOrDefault(); const L=c.ambLastDeliv; if(!L||!d||d<=L) return false; if(c.ambResume&&d>=c.ambResume) return false; if(acct&&nyAmbExempt().includes(String(acct).toUpperCase())) return false; return true; }
@@ -2332,6 +2332,7 @@ function nySetDate(k,sk,d){
   const orders=getOrders(); const y=String(nyCfgOrDefault().year||'');
   const tg=orders.filter(o=>o.newYear&&String(o.newYear)===y&&o.nyBatch===k&&nyStoreKey(o)===sk&&o.status==='nyhold'&&!o.erpSent);
   if(!nyAmbWarnOk(tg,d)){ renderNewYearAdmin(); return; }
+  { const c=nyCfgOrDefault(); if(c.stopFrom&&d>=c.stopFrom&&d<=(c.stopTo||c.stopFrom)&&!confirm(`🚫 ${nyMD(d)} 是春節停止配送期間，確定要排這天？`)){ renderNewYearAdmin(); return; } }
   if(nyHolClosed(sk,d)&&!confirm(`🗓️ 這間店回覆 ${nyMD(d)} 休息，確定還是要排這天到貨？`)){ renderNewYearAdmin(); return; }
   let n=0; tg.forEach(o=>{ o.deliveryDate=d; o.nyDateSet=true; n++; });
   if(n){ saveOrders(orders); renderNewYearAdmin(); }
@@ -2378,7 +2379,7 @@ function nyExportErpList(t,title,skipAsk){
 const NY_PRE_DEFAULT={codes:NY_DEFAULT_NORETURN.slice(),deadline:'2027-01-11',note:'',dates:[
   {date:'2027-02-04',mode:'配送',label:'小年夜',exp:{}},
   {date:'2027-02-05',mode:'配送',label:'除夕',exp:{}},
-  {date:'2027-02-09',mode:'配送',label:'開工（初四）',exp:{}}]};
+  {date:'2027-02-10',mode:'配送',label:'開工首配（初五）',exp:{}}]};
 let _nyPreDraft=null;
 function nyPreSaved(){ const p=(nyCfg()||{}).pre; return p&&Array.isArray(p.dates)&&p.dates.length?p:null; }
 function nyPreCfgA(){ const p=nyPreSaved()||NY_PRE_DEFAULT; return {codes:p.codes||[],deadline:p.deadline||'',note:p.note||'',dates:(p.dates||[]).slice().sort((a,b)=>a.date.localeCompare(b.date))}; }
@@ -2409,7 +2410,7 @@ function nyPreHtml(){
         <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
           <button class="export-btn" style="background:var(--teal);" onclick="_nyPreDraft.dates.push({date:'',mode:'配送',label:'',exp:{}});renderNewYearAdmin()">＋ 加一天</button>
           <button class="export-btn" style="background:#c62828;" onclick="nyPreSave()">💾 儲存預定單設定</button>
-          ${saved?'':'<span style="font-size:0.74rem;color:#c62828;align-self:center;">預設：2/4 小年夜、2/5 除夕、2/9 開工，都是配送；要加自取日請按「＋加一天」</span>'}
+          ${saved?'':'<span style="font-size:0.74rem;color:#c62828;align-self:center;">預設：2/4 小年夜、2/5 除夕、2/10 開工後第一次配送；要加自取日請按「＋加一天」</span>'}
         </div>
       </div></details>`;
   }
@@ -2447,6 +2448,8 @@ async function nyPreSave(){
   if(!D.codes.length) return alert('請填品項編碼');
   const unk=D.codes.filter(c=>!getProducts().some(p=>p.code===c));
   if(unk.length&&!confirm('這些編碼在 App 品項裡找不到：'+unk.join('、')+'\n仍要儲存？')) return;
+  { const c0=nyCfgOrDefault(); const bad=dates.filter(d=>(d.mode==='自取'&&c0.pickStopFrom&&d.date>=c0.pickStopFrom&&d.date<=(c0.pickStopTo||c0.pickStopFrom))||(d.mode!=='自取'&&c0.stopFrom&&d.date>=c0.stopFrom&&d.date<=(c0.stopTo||c0.stopFrom)));
+    if(bad.length&&!confirm('這些日期在春節停止配送／暫停自取期間：\n'+bad.map(d=>nyMD(d.date)+' '+d.mode).join('\n')+'\n確定要這樣設定？')) return; }
   const used=new Set(nyPreOrders().map(o=>o.nyPreDate||o.deliveryDate)); const gone=[...used].filter(d=>!dates.some(x=>x.date===d));
   if(gone.length&&!confirm('這些日期已經有店家預定，拿掉後店家 App 就改不到了（已送出的單會保留）：\n'+gone.map(nyMD).join('、')+'\n確定？')) return;
   const c=nyCfgOrDefault();
@@ -2582,6 +2585,8 @@ function nySetHtml(){
       <span>乾貨最後配送</span><input type="date" id="nyAmbLast" value="${c.ambLastDeliv||''}" style="${inp}">
       <span>乾貨恢復配送</span><div><input type="date" id="nyAmbResume" value="${c.ambResume||''}" style="${inp}"><div style="font-size:0.72rem;color:var(--text3);margin-top:4px;">開工日。最後配送日之後到這天之前，一般訂單和年貨的乾貨（常溫品項）都只能自取；沒填＝一直到填了才恢復。</div></div>
       <span>乾貨不限制的店</span><div><input id="nyAmbEx" value="${escHtml(nyAmbExempt().join(', '))}" placeholder="門市帳號，用逗號分隔" style="${inp}width:100%;"><div style="font-size:0.72rem;color:var(--text2);margin-top:4px;">${nyAmbExempt().map(a=>{const cu=getCustomers().find(x=>String(x.account||'').toUpperCase()===a);return escHtml(a+' '+(cu?(cu.company||cu.name):'（找不到）'));}).join('、')}</div></div>
+      <span>春節停止配送</span><div><div style="display:flex;gap:6px;align-items:center;"><input type="date" id="nyStopF" value="${c.stopFrom||''}" style="${inp}flex:1;min-width:0;"><span>～</span><input type="date" id="nyStopT" value="${c.stopTo||''}" style="${inp}flex:1;min-width:0;"></div><div style="font-size:0.72rem;color:var(--text3);margin-top:4px;">這段期間一般訂單不能選這些到貨日；排年貨到這幾天會提醒。</div></div>
+      <span>春節暫停自取</span><div style="display:flex;gap:6px;align-items:center;"><input type="date" id="nyPickF" value="${c.pickStopFrom||''}" style="${inp}flex:1;min-width:0;"><span>～</span><input type="date" id="nyPickT" value="${c.pickStopTo||''}" style="${inp}flex:1;min-width:0;"></div>
       <span>春節營業調查</span><div style="display:flex;gap:6px;align-items:center;"><input type="date" id="nyHolF" value="${c.holFrom||''}" style="${inp}flex:1;min-width:0;"><span>～</span><input type="date" id="nyHolT" value="${c.holTo||''}" style="${inp}flex:1;min-width:0;"></div>
       <span>備註</span><textarea id="nyNoteCfg" rows="2" style="${inp}font-family:inherit;">${escHtml(c.note||'')}</textarea>
       <span>不退貨品項</span><div><input id="nyNR" value="${escHtml((c.noReturn||[]).join(', '))}" placeholder="品項編碼，用逗號分隔" style="${inp}width:100%;">
@@ -2591,14 +2596,14 @@ function nySetHtml(){
         <div style="font-size:0.72rem;color:var(--text2);margin-top:4px;">${nyExcludeList().map(a=>{const cu=getCustomers().find(x=>String(x.account||'').toUpperCase()===a);return escHtml(a+' '+(cu?(cu.company||cu.name):'（找不到）'));}).join('、')}</div>
         <div style="font-size:0.72rem;color:var(--text3);">這些店的 App 不會出現年貨分頁，也不列在「還沒下年貨的店」。</div></div>
     </div>
-    <div style="font-size:0.72rem;color:var(--text3);margin-top:10px;line-height:1.6;">・日期是今年預估的配送區間，客戶 App 顯示「預計 x/x～x/x」；實際到貨日在「🚚 排程」逐店排。<br>・「除夕當天常溫商品暫停配送」固定顯示在客戶 App。<br>・過了截止日客戶就不能再送年貨單（仍看得到已送出的）。</div>
+    <div style="font-size:0.72rem;color:var(--text3);margin-top:10px;line-height:1.6;">・日期是今年預估的配送區間，客戶 App 顯示「預計 x/x～x/x」；實際到貨日在「🚚 排程」逐店排。<br>・客戶 App 年貨頁會顯示「常溫商品只送到〔乾貨最後配送日〕，〔恢復日〕開工後恢復配送」（例外店不顯示）。<br>・過了截止日客戶就不能再送年貨單（仍看得到已送出的）。</div>
     <button class="export-btn" style="background:#c62828;margin-top:12px;width:100%;padding:12px;" onclick="nySaveSettings()">💾 儲存年貨設定</button>
   </div>`;
 }
 async function nySaveSettings(){
   const c=nyCfgOrDefault(); const g=id=>document.getElementById(id).value.trim();
   const batches={}; for(const b of NY_BATCHES){ const f=g('nyF_'+b.key), t=g('nyT_'+b.key)||f; if(f&&t<f) return alert(b.name+' 的結束日比開始日早'); batches[b.key]={from:f,to:t}; }
-  const obj={...c,active:document.getElementById('nyActive').checked,year:g('nyYear'),title:g('nyTitle')||'年貨訂購',deadline:g('nyDeadline'),ambLastDeliv:g('nyAmbLast'),ambResume:g('nyAmbResume'),holFrom:g('nyHolF'),holTo:g('nyHolT')||g('nyHolF'),ambExempt:[...new Set(g('nyAmbEx').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],batches,note:document.getElementById('nyNoteCfg').value.trim(),
+  const obj={...c,active:document.getElementById('nyActive').checked,year:g('nyYear'),title:g('nyTitle')||'年貨訂購',deadline:g('nyDeadline'),ambLastDeliv:g('nyAmbLast'),ambResume:g('nyAmbResume'),holFrom:g('nyHolF'),holTo:g('nyHolT')||g('nyHolF'),stopFrom:g('nyStopF'),stopTo:g('nyStopT')||g('nyStopF'),pickStopFrom:g('nyPickF'),pickStopTo:g('nyPickT')||g('nyPickF'),ambExempt:[...new Set(g('nyAmbEx').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],batches,note:document.getElementById('nyNoteCfg').value.trim(),
     noReturn:[...new Set(g('nyNR').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],
     excludeStores:[...new Set(g('nyEX').split(/[,，、\s]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))],prodBatch:c.prodBatch||{}};
   if(!obj.year) return alert('請填年度');
