@@ -850,7 +850,7 @@ function renderCheckout(){
 }
 
 /* ── 強制更新：送出前確認是不是最新版 ── */
-const APP_BUILD='b167'; // 每次改這個檔案都要換一個新值
+const APP_BUILD='b172'; // 每次改這個檔案都要換一個新值
 async function isLatestVersion(){
   try{
     const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
@@ -1371,7 +1371,7 @@ function renderNewYear(){
   if(nyView==='review'){ nyRenderReview(); return; }
   if(nyView==='done'){ nyRenderDone(); return; }
   const keepQ=document.getElementById('nySearch')?.value||'';
-  body.innerHTML=nyHeadHtml()+nyHolHtml()+`
+  body.innerHTML=nyTodoHtml()+nyHeadHtml()+nyHolHtml()+`
     <div id="nyChipsWrap" style="position:sticky;top:0;z-index:5;background:var(--beige);padding:8px 13px 6px;">
       <div id="nyChips" style="display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;"></div>
       <div class="search-wrap" style="margin-top:8px;background:#fff;"><span style="font-size:1rem;flex-shrink:0">🔍</span><input type="search" id="nySearch" placeholder="搜尋年貨品項…" oninput="nyRenderList()" autocomplete="off"></div>
@@ -1381,7 +1381,7 @@ function renderNewYear(){
   nyRenderChips(); nyRenderList(); nyRenderBar();
 }
 /* ── 🗓️ 春節營業狀況調查：店家勾選休息的日期，存在 appConfig/nyHoliday_{年度}.stores.{店id} ── */
-let nyHol=undefined, nyHolDraft=null, nyHolNote='', nyHolLoading=false;
+let nyHol=undefined, nyHolDraft=null, nyHolNote='', nyHolLoading=false, nyHolOpen=false;
 // 農曆標示：依各年春節（初一）的國曆日期，算出除夕、初幾
 const CNY_DATES={2025:'2025-01-29',2026:'2026-02-17',2027:'2027-02-06',2028:'2028-01-26',2029:'2029-02-13',2030:'2030-02-03',2031:'2031-01-23',2032:'2032-02-11'};
 function lunarLabel(ymd){
@@ -1407,12 +1407,22 @@ async function nyLoadHol(force){
   nyHolLoading=false;
   nyHolDraft=new Set((nyHol&&nyHol.days)||[]); nyHolNote=(nyHol&&nyHol.note)||'';
   const el=document.getElementById('nyHolCard'); if(el) el.outerHTML=nyHolHtml();
+  nyRefreshTodo();
 }
 function nyHolHtml(){
   const days=nyHolDays(); if(!days.length) return '';
   if(nyHol===undefined){ setTimeout(()=>nyLoadHol(),0); return '<div id="nyHolCard" style="margin:8px 13px;max-width:654px;background:#fff;border-radius:14px;padding:14px 16px;box-shadow:0 2px 8px var(--shadow);font-size:0.82rem;color:var(--text3);">🗓️ 讀取春節營業狀況…</div>'; }
   if(!nyHolDraft) nyHolDraft=new Set((nyHol&&nyHol.days)||[]);
   const changed=JSON.stringify([...nyHolDraft].sort())!==JSON.stringify(((nyHol&&nyHol.days)||[]).slice().sort())||nyHolNote!==((nyHol&&nyHol.note)||'');
+  // 回覆過就縮成一行，要改再點開
+  if(nyHol&&!nyHolOpen&&!changed){
+    const off=(nyHol.days||[]).map(d=>delivLabel(d).replace(/（.*/,'')+(lunarLabel(d)||'')).join('、');
+    return `<div id="nyHolCard" onclick="nyHolOpen=true;const e=document.getElementById('nyHolCard');if(e)e.outerHTML=nyHolHtml();" style="cursor:pointer;margin:8px 13px;max-width:654px;background:#fff;border-radius:14px;padding:10px 14px;box-shadow:0 2px 8px var(--shadow);border-left:5px solid #2e7d32;display:flex;align-items:center;gap:10px;">
+      <div style="flex:1;min-width:0;"><div style="font-size:0.88rem;font-weight:800;color:#2e7d32;">✅ 春節營業狀況已回覆</div>
+        <div style="font-size:0.76rem;color:var(--text2);margin-top:2px;">${off?'休：'+off:'春節期間全部營業'}${nyHol.note?'・'+escNy(nyHol.note):''}</div></div>
+      <span style="flex-shrink:0;font-size:0.78rem;font-weight:800;color:var(--teal);border:1.5px solid var(--teal);border-radius:14px;padding:3px 10px;">修改 ▾</span>
+    </div>`;
+  }
   return `<div id="nyHolCard" style="margin:8px 13px;max-width:654px;background:#fff;border-radius:14px;padding:14px 16px;box-shadow:0 2px 8px var(--shadow);border-top:5px solid var(--teal);">
     <div style="font-weight:800;color:var(--teal);font-size:1rem;margin-bottom:4px;">🗓️ 春節期間營業狀況調查</div>
     <div style="font-size:0.78rem;color:var(--text2);margin-bottom:8px;">請點選春節期間<b style="color:#c62828;">休息</b>的日期（沒點的＝有營業），方便我們安排配送。</div>
@@ -1443,9 +1453,50 @@ async function nyHolSave(){
     ok=true;
   }catch(e){ console.warn('春節營業調查儲存失敗',e); try{ await ensureAuth(true); await nyHolRef().set({stores:{[String(currentUser.id)]:entry}},{merge:true}); ok=true; }catch(e2){} }
   if(!ok){ alert('⚠️ 網路不穩，回覆沒有送出，請稍後再試一次。'); if(b) b.disabled=false; nyHolBtn(); return; }
-  nyHol=entry; nyHolDraft=new Set(entry.days); nyHolNote=entry.note;
+  nyHol=entry; nyHolDraft=new Set(entry.days); nyHolNote=entry.note; nyHolOpen=false; // 送出後自動縮起來
   const el=document.getElementById('nyHolCard'); if(el) el.outerHTML=nyHolHtml();
+  nyRefreshTodo();
   alert('✅ 已送出春節營業狀況，謝謝！');
+}
+/* ── 📝 年貨頁最上方：要完成的事（休假回覆、乾貨、冷凍、冷藏＋堡體、鮮奶類預定） ── */
+function nyTodoItems(){
+  const mine=nyMyOrders(), out=[];
+  if(nyHolDays().length) out.push({key:'hol',icon:'🗓️',name:'春節休假回覆',done:nyHol===undefined?null:!!nyHol});
+  NY_BATCHES.forEach(b=>out.push({key:b.key,icon:b.icon,name:b.name,done:mine.some(o=>o.nyBatch===b.key)}));
+  if(nyPreOn()) out.push({key:'pre',icon:'🥛',name:'鮮奶類預定',done:mine.some(o=>o.nyBatch==='pre')});
+  return out;
+}
+function nyTodoHtml(){
+  const it=nyTodoItems(); if(!it.length) return '';
+  const n=it.filter(x=>x.done).length, all=n===it.length;
+  return `<div id="nyTodo" style="margin:12px 13px 0;max-width:654px;background:#fff;border-radius:14px;padding:12px 14px;box-shadow:0 2px 8px var(--shadow);border:2px solid ${all?'#2e7d32':'#F5A200'};">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div style="font-weight:900;font-size:0.98rem;color:${all?'#2e7d32':'#9c6700'};">${all?'🎉 都完成了！':'📝 要完成的事'}</div>
+      <div style="font-size:0.85rem;font-weight:900;color:${all?'#2e7d32':'#c62828'};">${n} / ${it.length}</div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;">
+      ${it.map(x=>`<div onclick="nyTodoGo('${x.key}')" style="cursor:pointer;display:flex;align-items:center;gap:6px;padding:8px 10px;border-radius:10px;background:${x.done?'#E8F5E9':'#FFF3E0'};border:1.5px solid ${x.done?'#a5d6a7':'#ffcc80'};">
+        <span style="font-size:1.05rem;">${x.done?'✅':x.done===null?'⏳':'⬜'}</span>
+        <span style="font-size:0.84rem;font-weight:800;color:${x.done?'#2e7d32':'#5D4037'};">${x.icon} ${x.name}</span>
+      </div>`).join('')}
+    </div>
+    ${nyLowMsg(nyBase())?'<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#FDECEA;border:1.5px solid #c62828;color:#c62828;font-size:0.86rem;font-weight:900;line-height:1.5;">'+nyLowMsg(nyBase())+'</div>':''}
+    ${all?'':'<div style="font-size:0.72rem;color:var(--text3);margin-top:6px;">點一下就會跳到那一區。不需要訂的批次可以不用管。</div>'}
+  </div>`;
+}
+// 年貨最低叫貨金額：每間店、每個類別各自設定（後台 minCat）；客戶看不到金額，只提醒「xx叫貨量偏少」
+const NY_MIN_CATS=[{key:'amb',name:'乾貨'},{key:'frz',name:'冷凍'},{key:'eve',name:'冷藏＋堡體'},{key:'pre',name:'鮮奶類預定'}];
+function nyMinFor(cat){ const mc=(nyCfg()||{}).minCat||{}; const a=String((currentUser&&currentUser.account)||'').toUpperCase(); const v=(mc[a]||{})[cat]; return Number(v!=null&&v!==''?v:(mc._default||{})[cat])||0; }
+function nyTotalOf(qtyMap){ const prods=getProducts(); return Object.entries(qtyMap).reduce((s,[k,q])=>{ const p=prods.find(x=>x.code===kCode(k)); return s+(p?(Number(p.price)||0)*(Number(q)||0):0); },0); }
+function nyCatTotals(qtyMap){ const prods=getProducts(), t={}; Object.entries(qtyMap).forEach(([k,q])=>{ const p=prods.find(x=>x.code===kCode(k)); if(!p) return; const c=String(k).includes('@')?'pre':nyBatchOf(p); t[c]=(t[c]||0)+(Number(p.price)||0)*(Number(q)||0); }); return t; }
+// 回傳提醒文字（沒問題回傳空字串）；還沒選任何東西時不提醒
+function nyLowMsg(qtyMap){ if(!Object.keys(qtyMap).length) return ''; const t=nyCatTotals(qtyMap); const low=NY_MIN_CATS.filter(c=>{ const m=nyMinFor(c.key); return m>0&&(t[c.key]||0)<m; }).map(c=>c.name); return low.length?'⚠️ '+low.join('、')+'叫貨量偏少，請追加數量，避免年前一週無法配送':''; }
+function nyRefreshTodo(){ const el=document.getElementById('nyTodo'); if(el) el.outerHTML=nyTodoHtml(); }
+function nyTodoGo(k){
+  const body=document.getElementById('nyBody');
+  if(k==='hol'){ const c=document.getElementById('nyHolCard'); if(c&&body) body.scrollTop=c.offsetTop-8; return; }
+  nyPickBatch(k);
+  const w=document.getElementById('nyChipsWrap'); if(w&&body) body.scrollTop=w.offsetTop;
 }
 function nyHeadHtml(){
   const c=nyCfg();
@@ -1633,6 +1684,7 @@ function nyRenderReview(){
   const oldNote=((nyEditableOrders()[0]||{}).note||'').replace(/^【年貨・[^】]*】\s*/,'');
   document.getElementById('nyBody').innerHTML=`<div style="padding:12px 13px calc(var(--tab-h) + var(--safe-bottom) + 24px);max-width:680px;margin:0 auto;">
     <button onclick="nyBack()" style="background:#fff;border:1.5px solid var(--divider);border-radius:10px;padding:8px 14px;font-size:0.85rem;font-weight:700;color:var(--teal);cursor:pointer;">← 繼續修改</button>
+    ${nyLowMsg(nyCart)?'<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#FDECEA;border:1.5px solid #c62828;color:#c62828;font-size:0.9rem;font-weight:900;line-height:1.5;">'+nyLowMsg(nyCart)+'</div>':''}
     ${hasBase?'<div style="margin-top:10px;font-size:0.8rem;color:#5D4037;background:#FFF8E1;border-radius:10px;padding:8px 10px;">這是<b>更新後的完整年貨單</b>，黃色＝有改、紅色＝刪除。</div>':''}
     ${sec}
     ${showP?`<div class="summary-card" style="margin-top:12px;"><div class="summary-total" style="border-radius:var(--radius);"><span>年貨合計</span><span>${fmt(grand)}</span></div></div>`:''}
@@ -1703,6 +1755,7 @@ async function nySubmit(){
   Object.keys(nyCart).forEach(k=>{ const c0=kCode(k); const bad=!avail.has(c0)||(k.includes('@')?(!nyIsPre(c0)||!preDates.has(kDate(k))):nyIsPre(c0)); if(bad){ const p=getProducts().find(x=>x.code===c0); removed.push((p?p.name:c0)+(k.includes('@')?'（'+delivLabel(kDate(k))+'）':'')); delete nyCart[k]; } });
   if(removed.length){ nySaveCart(); alert('以下品項目前無法訂購，已移除，請確認後再送出：\n'+removed.join('\n')); nyView=nyChangedCodes().length?'review':'list'; renderNewYear(); return; }
   const by=nyCartByBatch(), hasBase=Object.keys(nyBase()).length>0;
+  { const lm=nyLowMsg(nyCart); if(lm&&!confirm(lm+'。\n\n按「確定」照樣送出，按「取消」回去追加。')) return; }
   if(!Object.keys(by).length){
     if(!hasBase){ alert('還沒有選年貨品項'); return; }
     if(!confirm('所有數量都是 0，確定要取消全部年貨單？')) return;
