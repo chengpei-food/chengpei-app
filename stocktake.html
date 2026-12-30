@@ -295,7 +295,7 @@ function allItems(){
     if(p.status==='NO'&&!p.forceCount&&!c[p.code]) return; // forceCount：下架但仍要盤（例：BE003M 和 BE003S 輪替）
     if(skipCount(p)&&!c[p.code]) return;
     seen.add(p.code);
-    out.push({code:p.code,name:p.name||'',spec:p.spec||'',unit:p.unit||'',storage:storageOf(p),loc:p.loc||'',vendor:p.vendor||'',stNote:p.stNote||''});
+    out.push({code:p.code,name:p.name||'',spec:p.spec||'',unit:p.unit||'',storage:storageOf(p),loc:p.loc||'',vendor:p.vendor||'',stNote:p.stNote||'',cat:p.category||''});
   });
   Object.entries(c).forEach(([code,v])=>{
     if(seen.has(code)) return;
@@ -368,7 +368,7 @@ function itemHtml(i){
       <div class="item-main">
         <div class="item-name"><span class="loc${i.loc?'':' none'}">${i.loc?esc(i.loc):'—'}</span>${esc(i.name)}${i.extra?' <span style="font-size:.7rem;color:#c47f00">（清單外）</span>':''}</div>
         <div class="item-meta">${esc(i.code)}${i.spec?'｜'+esc(i.spec):''}${q?'｜'+esc(i.storage):''}${i.stNote?'<span class="stnote">'+esc(i.stNote)+'</span>':''}${i.vendor?'<span class="vendor">🏭 '+esc(i.vendor)+'</span>':''}</div>
-        ${v?`<div class="item-who">${v._pending?'<b style="color:#c47f00">⏳ 未上傳</b> ':''}${esc(v.by)} ${esc((v.at||'').slice(11,16))}${v.pk?'｜'+esc(pkText(v.pk)):''}${v.exp?'｜效期 '+esc(v.exp):''}${v.note?'｜📝':''}</div>`:''}
+        ${v?`<div class="item-who">${v._pending?'<b style="color:#c47f00">⏳ 未上傳</b> ':''}${esc(v.by)} ${esc((v.at||'').slice(11,16))}${(v.bd||v.pk)?'｜'+esc(pkText(v)):''}${v.exp?'｜效期 '+esc(v.exp):''}${v.note?'｜📝':''}</div>`:''}
       </div>
       <div class="item-qty">${v?`<b${v._pending?' style="color:#c47f00"':''}>${esc(fmtQ(v.qty))}</b><small>${esc(i.unit)}</small>`:'<span class="todo">未盤</span>'}</div>
     </div>`;
@@ -392,17 +392,38 @@ function convOf(it){
   if(it.unit===o) return {o,n,i,mode:'outer'};   // 單位是外包裝：數量＝外＋散÷n
   return null;
 }
-function pkCalc(){
-  const cv=convOf(CUR); if(!cv) return;
-  const a=document.getElementById('fPkO').value.trim(), b=document.getElementById('fPkI').value.trim();
-  const out=document.getElementById('pkOut');
-  if(a===''&&b===''){ out.textContent=''; return; }
-  const A=Number(a)||0, B=Number(b)||0;
-  const q=cv.mode==='inner'?A*cv.n+B:A+B/cv.n;
-  document.getElementById('fQty').value=fmtQ(Math.round(q*1000)/1000);
-  out.textContent='＝ '+fmtQ(Math.round(q*1000)/1000)+' '+CUR.unit;
+// 蔬果：沒包好的秤重量，換算成幾個單位（例：紅蘿蔔 1包＝2斤，散的 1.2斤＝0.6包）
+const WT_G={'斤':600,'台斤':600,'公斤':1000,'kg':1000,'KG':1000,'Kg':1000,'g':1,'克':1};
+function wtOf(it){
+  if(!it||it.extra) return null;
+  if(!(it.cat==='蔬果農產品'||/^CV/.test(it.code))) return null;
+  if(WT_G[it.unit]) return {g:WT_G[it.unit],label:it.unit,direct:true};          // 單位本身就是重量（南瓜：斤）
+  const all=[...String(it.spec||'').matchAll(/(\d+(?:\.\d+)?)\s*(公斤|台斤|kg|KG|Kg|斤|g|克)/g)];
+  if(!all.length) return null;
+  const m=all[all.length-1], g=Number(m[1])*WT_G[m[2]];
+  return g>0?{g,label:m[1]+m[2],unitW:m[2]}:null;
 }
-function pkText(pk){ return pk&&pk.u?`${fmtQ(pk.o)}${pk.u[0]}${pk.i?'＋'+fmtQ(pk.i)+pk.u[1]:''}`:''; }
+function calcParts(){
+  const cv=convOf(CUR), wt=wtOf(CUR);
+  const val=id=>{ const e=document.getElementById(id); return e?e.value.trim():''; };
+  const O=val('fPkO'), I=val('fPkI'), W=val('fWt');
+  if(O===''&&I===''&&W==='') return null;
+  const A=Number(O)||0, B=Number(I)||0, Wn=Number(W)||0;
+  const wu=(document.getElementById('fWtU')||{}).value||'斤';
+  let q=0, parts=[];
+  if(cv){ q+=cv.mode==='inner'?A*cv.n+B:A+B/cv.n; if(A) parts.push(fmtQ(A)+cv.o); if(B) parts.push(fmtQ(B)+cv.i); }
+  else if(wt&&!wt.direct){ q+=B; if(B) parts.push(fmtQ(B)+CUR.unit); }
+  if(wt&&Wn){ q+=Wn*WT_G[wu]/wt.g; parts.push('散'+fmtQ(Wn)+wu); }
+  q=Math.round(q*1000)/1000;
+  return {q,text:parts.join('＋'),v:{o:A,i:B,w:Wn,wu}};
+}
+function pkCalc(){
+  const r=calcParts(), out=document.getElementById('pkOut'); if(!out) return;
+  if(!r){ out.textContent=''; return; }
+  document.getElementById('fQty').value=fmtQ(r.q);
+  out.textContent='＝ '+fmtQ(r.q)+' '+CUR.unit;
+}
+function pkText(v){ if(!v) return ''; if(v.bd) return v.bd; const pk=v.pk||v; return pk&&pk.u?`${fmtQ(pk.o)}${pk.u[0]}${pk.i?'＋'+fmtQ(pk.i)+pk.u[1]:''}`:''; }
 function openItem(code){
   const it=allItems().find(i=>i.code===code); if(!it) return;
   CUR=it; const isRc=!!recounts()[code]; const v=isRc?null:counts()[code];
@@ -411,14 +432,21 @@ function openItem(code){
     <div class="meta">${it.loc?'📍'+esc(it.loc)+'｜':''}${esc(it.code)}${it.spec?'｜'+esc(it.spec):''}｜${esc(it.storage)}${it.stNote?'｜<b style="color:#00695c">'+esc(it.stNote)+'</b>':''}${it.vendor?'｜🏭 <b style="color:#8e24aa">'+esc(it.vendor)+'</b>':''}</div>
     ${isRc?`<div class="rc-note">🔁 後台請你再盤一次這一項，請重新數過後輸入</div>`:''}
     ${v?`<div class="prev">已盤：<b>${esc(fmtQ(v.qty))} ${esc(it.unit)}</b>（${esc(v.by)} ${esc((v.at||'').slice(5,16))}）${v.prev?`<br>改過：原本 ${esc(fmtQ(v.prev.qty))}（${esc(v.prev.by)}）`:''}</div>`:''}
-    ${(cv=>cv?`<div class="field"><label>整${esc(cv.o)}＋散${esc(cv.i)}（自動換算）</label>
-      <div class="qty-row pk-row">
-        <input id="fPkO" type="number" inputmode="decimal" step="any" min="0" value="${v&&v.pk?esc(fmtQ(v.pk.o)):''}" placeholder="0" oninput="pkCalc()"><span class="unit">${esc(cv.o)}</span>
+    ${((cv,wt,bv)=>(cv||wt)?`<div class="field"><label>${cv?`整${esc(cv.o)}＋散${esc(cv.i)}`:wt.direct?'秤重':`完整的${esc(it.unit)}`}${wt?'＋沒包好的秤重':''}（自動換算）</label>
+      ${cv?`<div class="qty-row pk-row">
+        <input id="fPkO" type="number" inputmode="decimal" step="any" min="0" value="${bv&&bv.o?esc(fmtQ(bv.o)):''}" placeholder="0" oninput="pkCalc()"><span class="unit">${esc(cv.o)}</span>
         <span style="font-size:1.2rem;font-weight:800;color:var(--text3)">＋</span>
-        <input id="fPkI" type="number" inputmode="decimal" step="any" min="0" value="${v&&v.pk?esc(fmtQ(v.pk.i)):''}" placeholder="0" oninput="pkCalc()"><span class="unit">${esc(cv.i)}</span>
-      </div>
-      <div style="font-size:0.78rem;color:var(--text2);margin-top:5px;">1${esc(cv.o)}＝${cv.n}${esc(cv.i)}　<b id="pkOut" style="color:var(--teal);font-size:0.95rem;"></b></div>
-    </div>`:'')(convOf(it))}
+        <input id="fPkI" type="number" inputmode="decimal" step="any" min="0" value="${bv&&bv.i?esc(fmtQ(bv.i)):''}" placeholder="0" oninput="pkCalc()"><span class="unit">${esc(cv.i)}</span>
+      </div>`:(wt&&!wt.direct)?`<div class="qty-row pk-row">
+        <input id="fPkI" type="number" inputmode="decimal" step="any" min="0" value="${bv&&bv.i?esc(fmtQ(bv.i)):''}" placeholder="0" oninput="pkCalc()"><span class="unit">${esc(it.unit)}</span>
+      </div>`:''}
+      ${wt?`<div class="qty-row pk-row" style="margin-top:8px;">
+        <span style="font-size:0.85rem;font-weight:700;color:var(--text2);white-space:nowrap;">⚖️ 散</span>
+        <input id="fWt" type="number" inputmode="decimal" step="any" min="0" value="${bv&&bv.w?esc(fmtQ(bv.w)):''}" placeholder="重量" oninput="pkCalc()">
+        <select id="fWtU" onchange="pkCalc()" style="padding:10px 6px;border:1.5px solid var(--border);border-radius:10px;font-size:1rem;background:#fff;">${['斤','公斤','克'].map(u=>`<option ${((bv&&bv.wu)||(wt.unitW==='公斤'||wt.unitW==='kg'||wt.unitW==='KG'?'公斤':(wt.unitW==='g'||wt.unitW==='克')?'克':'斤'))===u?'selected':''}>${u}</option>`).join('')}</select>
+      </div>`:''}
+      <div style="font-size:0.78rem;color:var(--text2);margin-top:5px;">${cv?`1${esc(cv.o)}＝${cv.n}${esc(cv.i)}　`:''}${wt&&!wt.direct?`1${esc(it.unit)}＝${esc(wt.label)}　`:''}<b id="pkOut" style="color:var(--teal);font-size:0.95rem;"></b></div>
+    </div>`:'')(convOf(it),wtOf(it),v&&(v.bdv||(v.pk&&{o:v.pk.o,i:v.pk.i})))}
     <div class="field"><label>實盤數量</label>
       <div class="qty-row">
         <button class="step" type="button" onclick="bump(-1)">−</button>
@@ -469,12 +497,10 @@ async function saveCur(){
   const qty=Number(raw);
   if(!isFinite(qty)||qty<0){ toast('數量不正確',true); return; }
   const val={qty:Math.round(qty*1000)/1000,exp:document.getElementById('fExp').value||'',note:document.getElementById('fNote').value.trim(),by:ME,at:twNowStr(),ts:Date.now()};
-  // 有用「整箱＋散裝」輸入、而且換算結果跟數量一致，就把明細一起存（後台可看到 3袋＋5包）
-  const cv=convOf(CUR), eO=document.getElementById('fPkO'), eI=document.getElementById('fPkI');
-  if(cv&&eO&&(eO.value.trim()!==''||eI.value.trim()!=='')){
-    const A=Number(eO.value)||0, B=Number(eI.value)||0, q2=Math.round((cv.mode==='inner'?A*cv.n+B:A+B/cv.n)*1000)/1000;
-    if(q2===val.qty) val.pk={o:A,i:B,u:[cv.o,cv.i]};
-  }
+  // 有用「整箱＋散裝／秤重」輸入、而且換算結果跟數量一致，就把明細一起存（後台可看到 3籃＋5包＋散1.2斤）
+  const bd=calcParts();
+  if(bd&&bd.q===val.qty&&bd.text){ val.bd=bd.text; val.bdv=bd.v; }
+
   if(CUR.extra){ Object.assign(val,{name:CUR.name,spec:CUR.spec,unit:CUR.unit,storage:CUR.storage,extra:true,noCode:!!CUR.noCode}); }
   const btn=document.getElementById('saveBtn'); btn.disabled=true; btn.textContent='儲存中…';
   const name=CUR.name, unit=CUR.unit, code=CUR.code, copy=JSON.parse(JSON.stringify(val));

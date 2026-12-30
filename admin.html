@@ -2959,7 +2959,7 @@ function stRows(doc){
     return {code,name:p.name||(c&&c.name)||(b&&b.n)||code,spec:p.spec||(c&&c.spec)||(b&&b.s)||'',unit:p.unit||(c&&c.unit)||'',
       storage:/^F/i.test(String(p.loc||''))?'一倉2樓':/^G/i.test(String(p.loc||''))?'二倉':(['常溫','冷藏','冷凍'].includes(p.storage)?p.storage:(c&&ST_STORAGES.includes(c.storage)?c.storage:'其他')),
       book:bq,qty,diff:(qty!==null&&bq!==null)?Math.round((qty-bq)*1000)/1000:null,picked:picked[code]||0,
-      exp:c?c.exp||'':'',by:c?c.by||'':'',at:c?c.at||'':'',note:c?c.note||'':'',prev:c?c.prev||null:null,pk:c&&c.pk&&c.pk.u?`${stQ(c.pk.o)}${c.pk.u[0]}${c.pk.i?'＋'+stQ(c.pk.i)+c.pk.u[1]:''}`:'',
+      exp:c?c.exp||'':'',by:c?c.by||'':'',at:c?c.at||'':'',note:c?c.note||'':'',prev:c?c.prev||null:null,pk:c&&c.bd?c.bd:c&&c.pk&&c.pk.u?`${stQ(c.pk.o)}${c.pk.u[0]}${c.pk.i?'＋'+stQ(c.pk.i)+c.pk.u[1]:''}`:'',
       extra:!pmap[code],noCode:!!(c&&c.noCode),notInErp:!!book&&!b&&qty!==null,
       recount:!!(doc.recount||{})[code],recounted:!!(c&&c.recounted),loc:p.loc||'',
       diffOk:!!(c&&(doc.diffOk||{})[code]&&Number((doc.diffOk||{})[code].qty)===Number(c.qty))};
