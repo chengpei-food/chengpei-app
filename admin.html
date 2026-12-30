@@ -2962,7 +2962,10 @@ function stRows(doc){
       exp:c?c.exp||'':'',by:c?c.by||'':'',at:c?c.at||'':'',note:c?c.note||'':'',prev:c?c.prev||null:null,pk:c&&c.bd?c.bd:c&&c.pk&&c.pk.u?`${stQ(c.pk.o)}${c.pk.u[0]}${c.pk.i?'＋'+stQ(c.pk.i)+c.pk.u[1]:''}`:'',
       extra:!pmap[code],noCode:!!(c&&c.noCode),notInErp:!!book&&!b&&qty!==null,
       recount:!!(doc.recount||{})[code],recounted:!!(c&&c.recounted),loc:p.loc||'',
-      diffOk:!!(c&&(doc.diffOk||{})[code]&&Number((doc.diffOk||{})[code].qty)===Number(c.qty))};
+      diffOk:!!(c&&(doc.diffOk||{})[code]&&Number((doc.diffOk||{})[code].qty)===Number(c.qty)),
+      // ⭐ 已點過、數量確定，要去改 Ecount。打星號後數字又變了 → 星號失效，提醒再確認
+      star:!!(c&&(doc.star||{})[code]&&Number(doc.star[code].qty)===Number(c.qty)),
+      starOld:!!(c&&(doc.star||{})[code]&&Number(doc.star[code].qty)!==Number(c.qty))};
   }).sort((a,b)=>ST_STORAGES.concat('其他').indexOf(a.storage)-ST_STORAGES.concat('其他').indexOf(b.storage)||a.code.localeCompare(b.code));
 }
 
@@ -2995,7 +2998,7 @@ function _stFillInner(){
       盤點日 ${stMD(doc.countDate)}｜帳面基準日 <b>${stMD(doc.baseDate)}</b>｜倉庫 ${escHtml(doc.wh||'100')}<br>
       開始 ${escHtml((doc.startedAt||'').slice(5,16))}${doc.closedAt?`｜結束 ${escHtml(doc.closedAt.slice(5,16))}`:''}${counters.length?`｜盤點人：${counters.map(escHtml).join('、')}`:''}<br>
       ${bookTxt}<br>
-      <b>已盤 ${counted.length} / ${rows.length}</b>｜有差異 <b style="color:#C62828">${diffs.length}</b> 項｜未盤但帳面有數 ${todoBook.length} 項${rows.some(r=>r.recount)?`｜🔁 請重盤中 <b style="color:#C62828">${rows.filter(r=>r.recount).length}</b> 項`:''}
+      <b>已盤 ${counted.length} / ${rows.length}</b>｜有差異 <b style="color:#C62828">${diffs.length}</b> 項｜未盤但帳面有數 ${todoBook.length} 項${rows.some(r=>r.star)?`｜⭐ 要改Ecount <b style="color:#c47f00">${rows.filter(r=>r.star).length}</b> 項`:''}${rows.some(r=>r.recount)?`｜🔁 請重盤中 <b style="color:#C62828">${rows.filter(r=>r.recount).length}</b> 項`:''}
     </div>`;
   // 警告
   const warns=[];
@@ -3010,13 +3013,14 @@ function _stFillInner(){
   }
   document.getElementById('stWarn').innerHTML=warns.map(w=>`<div style="background:#fff4e5;border-radius:10px;padding:9px 12px;margin-top:8px;font-size:0.8rem;line-height:1.55;">⚠️ ${w}</div>`).join('');
   // 篩選
-  const chips=[['all','全部'],['diff','有差異'],['todo','未盤'],['recount','🔁 請重盤'],...ST_STORAGES.map(s=>[s,s]),...(rows.some(r=>r.storage==='其他')?[['其他','其他']]:[])];
+  const chips=[['all','全部'],['diff','有差異'],['todo','未盤'],['recount','🔁 請重盤'],['star','⭐ 要改Ecount'],...ST_STORAGES.map(s=>[s,s]),...(rows.some(r=>r.storage==='其他')?[['其他','其他']]:[])];
   document.getElementById('stChips').innerHTML=chips.map(([k,l])=>`<span class="filter-chip ${_stFilter===k?'active':''}" style="margin-right:0" onclick="_stFilter='${k}';stFill()">${l}</span>`).join('');
   const q=(document.getElementById('stSearch')?.value||'').trim().toLowerCase();
   let list=rows;
   if(_stFilter==='diff') list=list.filter(r=>r.diff!==null&&r.diff!==0||r.notInErp);
   else if(_stFilter==='todo') list=list.filter(r=>r.qty===null);
   else if(_stFilter==='recount') list=list.filter(r=>r.recount);
+  else if(_stFilter==='star') list=list.filter(r=>r.star||r.starOld);
   else if(_stFilter!=='all') list=list.filter(r=>r.storage===_stFilter);
   if(q) list=list.filter(r=>(r.code+' '+r.name+' '+r.spec+' '+r.loc).toLowerCase().includes(q));
   const today=twDateStr(), d30=stAddDays(today,30), d60=stAddDays(today,60);
@@ -3032,11 +3036,11 @@ function _stFillInner(){
         return `<tr style="${r.qty===null?'background:#fffdf5':''}">
           <td style="${td}"><b>${escHtml(r.name)}</b>${r.extra?' <span style="color:#c47f00;font-size:0.7rem">（App清單外）</span>':''}${r.notInErp?' <span style="color:#C62828;font-size:0.7rem">（ERP無帳）</span>':''}<br><span style="color:var(--text2);font-size:0.72rem">${r.noCode?'（無編碼）':escHtml(r.code)}${r.spec?'｜'+escHtml(r.spec):''}｜${r.storage}${r.loc?'｜📍'+escHtml(r.loc):''}</span>${r.note?`<br><span style="font-size:0.72rem;color:#7a4b00">📝 ${escHtml(r.note)}</span>`:''}</td>
           <td style="${td}text-align:right">${r.book===null?'<span style="color:#bbb">—</span>':stQ(r.book)}</td>
-          <td style="${td}text-align:right">${r.qty===null?'<span style="color:#c47f00">未盤</span>':`<b>${stQ(r.qty)}</b>`}${r.prev?`<br><span style="font-size:0.68rem;color:var(--text3)" title="被改過">原 ${stQ(r.prev.qty)}（${escHtml(r.prev.by)}）</span>`:''}${r.pk?'<br><span style="font-size:0.68rem;color:var(--text2)">（'+escHtml(r.pk)+'）</span>':''}${r.recount?'<br><span style="font-size:0.7rem;color:#C62828;font-weight:800">🔁 請重盤中</span>':r.recounted?'<br><span style="font-size:0.7rem;color:#2e7d32;font-weight:700">✔ 已重盤</span>':''}${!r.recount&&r.diffOk&&r.diff?'<br><span style="font-size:0.7rem;color:#2e7d32;font-weight:700">✔ 差異已確認</span>':''}</td>
+          <td style="${td}text-align:right">${r.qty===null?'<span style="color:#c47f00">未盤</span>':`<b>${stQ(r.qty)}</b>`}${r.prev?`<br><span style="font-size:0.68rem;color:var(--text3)" title="被改過">原 ${stQ(r.prev.qty)}（${escHtml(r.prev.by)}）</span>`:''}${r.pk?'<br><span style="font-size:0.68rem;color:var(--text2)">（'+escHtml(r.pk)+'）</span>':''}${r.recount?'<br><span style="font-size:0.7rem;color:#C62828;font-weight:800">🔁 請重盤中</span>':r.recounted?'<br><span style="font-size:0.7rem;color:#2e7d32;font-weight:700">✔ 已重盤</span>':''}${!r.recount&&r.diffOk&&!r.star&&r.diff?'<br><span style="font-size:0.7rem;color:#2e7d32;font-weight:700">✔ 差異已確認</span>':''}</td>
           <td style="${td}text-align:right;${dc}">${r.diff===null?'':(r.diff>0?'+':'')+stQ(r.diff)}</td>
           <td style="${td}text-align:right">${r.picked?stQ(r.picked):''}</td>
           <td style="${td}white-space:nowrap;${ec}">${escHtml(r.exp)}</td>
-          <td style="${td}white-space:nowrap;font-size:0.74rem">${escHtml(r.by)}${r.at?`<br><span style="color:var(--text3)">${escHtml(r.at.slice(11,16))}</span>`:''}${doc.status==='counting'&&r.qty!==null?`<br><button data-code="${escHtml(r.code)}" onclick="stToggleRecount(this.dataset.code)" style="margin-top:4px;border:1.5px solid ${r.recount?'#999':'#C62828'};background:#fff;color:${r.recount?'#777':'#C62828'};border-radius:6px;padding:2px 6px;font-size:0.7rem;font-weight:700;cursor:pointer;">${r.recount?'取消重盤':'🔁 請重盤'}</button>`:''}</td>
+          <td style="${td}white-space:nowrap;font-size:0.74rem">${escHtml(r.by)}${r.at?`<br><span style="color:var(--text3)">${escHtml(r.at.slice(11,16))}</span>`:''}${doc.status==='counting'&&r.qty!==null?`<br><button data-code="${escHtml(r.code)}" onclick="stToggleRecount(this.dataset.code)" style="margin-top:4px;border:1.5px solid ${r.recount?'#999':'#C62828'};background:#fff;color:${r.recount?'#777':'#C62828'};border-radius:6px;padding:2px 6px;font-size:0.7rem;font-weight:700;cursor:pointer;">${r.recount?'取消重盤':'🔁 請重盤'}</button>`:''}${r.qty!==null&&(r.diff||r.star||r.starOld)?`<br><button data-code="${escHtml(r.code)}" onclick="stToggleStar(this.dataset.code)" title="已點過、數量確定，要去改 Ecount" style="margin-top:4px;border:1.5px solid ${r.star?'#F5A200':'#bbb'};background:${r.star?'#FEF3DC':'#fff'};color:${r.star?'#9c6700':'#777'};border-radius:6px;padding:2px 6px;font-size:0.7rem;font-weight:700;cursor:pointer;">${r.star?'⭐ 要改Ecount':'☆ 打星號'}</button>${r.starOld?'<br><span style="font-size:0.68rem;color:#C62828">數字有變，請再確認</span>':''}`:''}</td>
         </tr>`; }).join('')}</tbody>
     </table></div>
     <div style="font-size:0.72rem;color:var(--text3);margin-top:6px;line-height:1.6;">差異＝實盤－週四帳面（＋盤盈／－盤虧）。「週四已撿待出」只是參考：週四帳面已經扣掉這些，若差異剛好等於它，可能是撿好的貨被一起盤進去了。效期 30 天內紅字、60 天內橘字。按「🔁 請重盤」後，倉管手機上那一項會標紅色「請重盤」（一樣看不到帳面），重新輸入後自動變成「✔ 已重盤」。</div>`;
@@ -3108,9 +3112,30 @@ async function stToggleRecount(code){
   const doc=_stDocs[_stSel]; if(!doc||doc.status!=='counting') return;
   const on=!(doc.recount||{})[code];
   try{
-    await db.collection('cp_stocktake').doc(_stSel).update(new firebase.firestore.FieldPath('recount',code),
-      on?{by:getAdminRole(),at:stNowStr()}:firebase.firestore.FieldValue.delete());
+    const FP=firebase.firestore.FieldPath, DEL=firebase.firestore.FieldValue.delete();
+    const args=[new FP('recount',code), on?{by:getAdminRole(),at:stNowStr()}:DEL];
+    if(on) args.push(new FP('star',code),DEL); // 要重盤＝數量還沒確定，星號拿掉
+    await db.collection('cp_stocktake').doc(_stSel).update(...args);
   }catch(e){ alert('設定失敗：'+(e.message||e.code)); }
+}
+// ⭐ 星號：我們點過了，數量就是倉管點的那樣，要去改 Ecount（結束盤點後也可以打）
+async function stToggleStar(code){
+  const doc=_stDocs[_stSel]; if(!doc) return null;
+  const c=(doc.counts||{})[code]; if(!c) return null;
+  const cur=(doc.star||{})[code], on=!(cur&&Number(cur.qty)===Number(c.qty));
+  const FP=firebase.firestore.FieldPath, DEL=firebase.firestore.FieldValue.delete();
+  try{
+    const args=[new FP('star',code), on?{qty:c.qty,by:getAdminRole(),at:stNowStr()}:DEL];
+    if(on) args.push(new FP('recount',code),DEL);
+    await db.collection('cp_stocktake').doc(_stSel).update(...args);
+    return on;
+  }catch(e){ alert('設定失敗：'+(e.message||e.code)); return null; }
+}
+// 勾選視窗裡的星號：打星號就自動取消「請重盤」的勾
+async function stModalStar(btn){
+  const on=await stToggleStar(btn.dataset.s); if(on===null) return;
+  btn.textContent=on?'⭐':'☆';
+  const box=btn.closest('label').querySelector('input[data-c]'); if(box) box.checked=!on;
 }
 async function stRecountAllDiff(){
   const doc=_stDocs[_stSel]; if(!doc||doc.status!=='counting') return;
@@ -3121,18 +3146,18 @@ async function stRecountAllDiff(){
   const list=stRows(doc).filter(r=>r.diff!==null&&r.diff!==0&&!r.recount).sort((a,b)=>sIdx(a)-sIdx(b)||(a.loc||'~').localeCompare(b.loc||'~','en',{numeric:true})||a.code.localeCompare(b.code));
   if(!list.length) return alert('目前沒有需要重盤的差異品項');
   // 已經確認過「不用重盤」、而且數字沒變的，預設不勾
-  const isOk=r=>ok[r.code]&&Number(ok[r.code].qty)===Number(r.qty);
+  const isOk=r=>r.star||(ok[r.code]&&Number(ok[r.code].qty)===Number(r.qty));
   let m=document.getElementById('stRcModal'); if(m) m.remove();
   m=document.createElement('div'); m.id='stRcModal';
   m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
   m.innerHTML=`<div style="background:#fff;border-radius:14px;max-width:520px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;">
     <div style="padding:14px 16px;border-bottom:1px solid var(--admin-border);"><b style="font-size:1rem;color:var(--teal);">🔁 選擇要請重盤的品項</b>
-      <div style="font-size:0.78rem;color:var(--text2);margin-top:4px;">取消勾選＝差異已確認、不用重盤（之後數字沒變就不會再預設勾選）</div>
+      <div style="font-size:0.78rem;color:var(--text2);margin-top:4px;">取消勾選＝差異已確認、不用重盤（之後數字沒變就不會再預設勾選）<br>☆ 點一下變 ⭐＝我們點過了、數量確定，要去改 Ecount</div>
       <div style="margin-top:8px;display:flex;gap:6px;"><button type="button" onclick="document.querySelectorAll('#stRcModal input[data-c]').forEach(x=>x.checked=true)" class="filter-chip" style="margin:0">全選</button><button type="button" onclick="document.querySelectorAll('#stRcModal input[data-c]').forEach(x=>x.checked=false)" class="filter-chip" style="margin:0">全不選</button></div></div>
     <div style="overflow-y:auto;padding:6px 16px;flex:1;">${list.map(r=>`<label style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #eee;cursor:pointer;">
       <input type="checkbox" data-c="${escHtml(r.code)}" ${isOk(r)?'':'checked'} style="width:18px;height:18px;accent-color:#8e24aa;flex-shrink:0;">
       <span style="flex:1;font-size:0.85rem;"><b>${escHtml(r.name)}</b>${isOk(r)?' <span style="color:#2e7d32;font-size:0.72rem;">（已確認）</span>':''}<br><span style="color:var(--text2);font-size:0.74rem;">${escHtml(r.storage)}${r.loc?'｜📍'+escHtml(r.loc):''}｜${escHtml(r.code)}｜帳面 ${stQ(r.book)} → 實盤 ${stQ(r.qty)}</span></span>
-      <b style="font-size:0.9rem;color:${r.diff>0?'#2e7d32':'#C62828'};white-space:nowrap;">${r.diff>0?'+':''}${stQ(r.diff)}</b></label>`).join('')}</div>
+      <b style="font-size:0.9rem;color:${r.diff>0?'#2e7d32':'#C62828'};white-space:nowrap;">${r.diff>0?'+':''}${stQ(r.diff)}</b><button type="button" data-s="${escHtml(r.code)}" onclick="event.preventDefault();event.stopPropagation();stModalStar(this)" style="border:none;background:none;font-size:1.3rem;line-height:1;padding:4px;cursor:pointer;color:#c47f00;">${r.star?'⭐':'☆'}</button></label>`).join('')}</div>
     <div style="padding:12px 16px;border-top:1px solid var(--admin-border);display:flex;gap:8px;">
       <button type="button" onclick="document.getElementById('stRcModal').remove()" style="flex:1;padding:11px;border:1.5px solid var(--admin-border);background:#fff;border-radius:10px;font-weight:700;">取消</button>
       <button type="button" id="stRcGo" style="flex:2;padding:11px;border:none;background:#8e24aa;color:#fff;border-radius:10px;font-weight:800;">確定</button></div></div>`;
@@ -3143,7 +3168,7 @@ async function stRecountAllDiff(){
     m.querySelectorAll('input[data-c]').forEach(x=>(x.checked?on:off).push(x.dataset.c));
     const byCode={}; list.forEach(r=>byCode[r.code]=r);
     const args=[]; const v={by:getAdminRole(),at:stNowStr()};
-    on.forEach(c=>{ args.push(new firebase.firestore.FieldPath('recount',c),v); args.push(new firebase.firestore.FieldPath('diffOk',c),firebase.firestore.FieldValue.delete()); });
+    on.forEach(c=>{ args.push(new firebase.firestore.FieldPath('recount',c),v); args.push(new firebase.firestore.FieldPath('diffOk',c),firebase.firestore.FieldValue.delete()); args.push(new firebase.firestore.FieldPath('star',c),firebase.firestore.FieldValue.delete()); });
     off.forEach(c=>{ args.push(new firebase.firestore.FieldPath('diffOk',c),{qty:byCode[c].qty,by:getAdminRole(),at:stNowStr()}); });
     if(!args.length){ m.remove(); return; }
     try{ await db.collection('cp_stocktake').doc(_stSel).update(...args); m.remove(); if(on.length) alert(`已請重盤 ${on.length} 項`+(off.length?`，${off.length} 項標為差異已確認`:'')); }
@@ -3216,9 +3241,9 @@ function stExport(){
   const key=[[`橙沛 ${_stSel} 盤點　Key入清單（只列有差異的品項）`],
     [`Ecount 盤點日期：${doc.baseDate}　倉庫：${doc.wh||'100'}　帳面抓取：${doc.book.fetchedAt||''}`],
     ['數量請 key「實盤」那一欄'],[],
-    ['品項編碼','品名','規格','單位','週四帳面','實盤（要key的數字）','差異','已key ✓','備註']];
-  keyable.forEach(r=>key.push([r.code,r.name,r.spec,r.unit,r.book,r.qty,r.diff,'',[r.recount?'⚠️ 請重盤中':'',r.exp?'效期'+r.exp:'',r.note].filter(Boolean).join(' ')]));
-  key.push([],[`共 ${keyable.length} 項要 key`]);
+    ['品項編碼','品名','規格','單位','週四帳面','實盤（要key的數字）','差異','已確認⭐','已key ✓','備註']];
+  keyable.forEach(r=>key.push([r.code,r.name,r.spec,r.unit,r.book,r.qty,r.diff,r.star?'⭐':'','',[r.recount?'⚠️ 請重盤中':'',r.starOld?'⚠️ 打星號後數字有變':'',r.exp?'效期'+r.exp:'',r.note].filter(Boolean).join(' ')]));
+  key.push([],[`共 ${keyable.length} 項有差異，其中 ⭐ 已確認 ${keyable.filter(r=>r.star).length} 項`]);
   if(noCode.length) key.push([`⚠️ ${noCode.length} 項清單外品項沒有編碼，請先在 Ecount 找到對應品項：`+noCode.map(r=>r.name+'（實盤 '+stQ(r.qty)+'）').join('、')]);
   if(recountPending.length) key.push([`⚠️ 還有 ${recountPending.length} 項在「請重盤」，數字可能還會變`]);
   if(todoBook.length) key.push([`⚠️ 有 ${todoBook.length} 項帳面有數量但沒盤（不在上面清單，Ecount 不會調整）`]);
@@ -3226,7 +3251,7 @@ function stExport(){
   rows.forEach(r=>detail.push([r.noCode?'':r.code,r.name,r.spec,r.unit,r.storage,r.loc,r.book===null?'':r.book,r.qty===null?'':r.qty,r.diff===null?'':r.diff,r.picked||'',r.exp,r.by,r.at,r.note,
     [r.qty===null?'未盤':'',r.recount?'請重盤中':r.recounted?'已重盤':'',r.extra?'App清單外':'',r.notInErp?'ERP無帳':'',r.noCode?'無編碼':'',r.prev?`原 ${r.prev.qty}（${r.prev.by}）`:''].filter(Boolean).join('、')]));
   const wb=XLSX.utils.book_new();
-  const ws1=XLSX.utils.aoa_to_sheet(key); ws1['!cols']=[{wch:14},{wch:24},{wch:16},{wch:6},{wch:9},{wch:16},{wch:8},{wch:8},{wch:24}];
+  const ws1=XLSX.utils.aoa_to_sheet(key); ws1['!cols']=[{wch:14},{wch:24},{wch:16},{wch:6},{wch:9},{wch:16},{wch:8},{wch:9},{wch:8},{wch:24}];
   const ws2=XLSX.utils.aoa_to_sheet(detail); ws2['!cols']=[{wch:14},{wch:24},{wch:16},{wch:6},{wch:6},{wch:8},{wch:9},{wch:8},{wch:8},{wch:10},{wch:11},{wch:8},{wch:17},{wch:20},{wch:20}];
   XLSX.utils.book_append_sheet(wb,ws1,'Key入清單');
   XLSX.utils.book_append_sheet(wb,ws2,'差異明細');
